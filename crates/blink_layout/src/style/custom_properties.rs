@@ -193,8 +193,6 @@ impl CustomPropTable {
     }
 }
 
-/// TODO: Implement `var(--a, fallback)`
-/// This will mean refactoring from the current naive approach 😭
 fn resolve_custom_property_value(
     raw_value: &[ValuePart],
     local_props: Option<&HashMap<PropId, &[ValuePart]>>,
