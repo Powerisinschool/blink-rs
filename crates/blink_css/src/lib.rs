@@ -382,7 +382,7 @@ impl std::fmt::Display for ValuePart {
                 f.write_str(")")
             }
             ValuePart::Function { name, args } => {
-                f.write_str(name)?;
+                write!(f, "{}(", name)?;
                 if let Some(args) = args {
                     write!(
                         f,
