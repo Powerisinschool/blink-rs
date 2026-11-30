@@ -227,25 +227,79 @@ BLESS=1 cargo test -p blink_layout --test golden_layout
 #### Phase 2: Serialization & Alternate Render Targets (complete)
 
 - [x] Create `blink_svg` crate to map layout fragments to declarative SVG `<rect>` and `<text>` elements.
-- [ ] ~~Create `blink_figma` crate to serialize fragments into Figma's JSON schema (absolute positioning).~~
+- [ ] ~~Create a `blink_figma` crate to serialize fragments into Figma's JSON schema (absolute positioning).~~
 - [x] Abstract a standard `Renderer` or `Backend` trait to decouple the FragmentArena from `blink_render`.
 - [ ] ~~Experimental: Map CSS constraints directly to Figma Auto Layout properties.~~
 
-#### Phase 3: LayoutNG-style architecture (in progress)
+#### Phase 3: Static website rendering (in progress)
 
-- [x] Immutable `ConstraintSpace` passed down the tree
+**Target:** Render a small, ordinary, static HTML/CSS website from a local directory to PNG or SVG. The target page
+should include semantic sections, navigation, headings, paragraphs, cards, images and a footer. JavaScript, HTTP
+networking and browser chrome are not required for this milestone.
+
+**Architecture (complete)**
+
+- [x] Immutable `ConstraintSpace` passed down the layout tree
 - [x] Immutable physical fragment tree
-- [x] Margin, padding, and border (box model)
-- [ ] Incremental layout and caching driven by invalidation boundaries
+- [x] Box model: margin, padding and border
+- [x] Dedicated pre-layout style computation with a shared `StyleCache`
+- [x] Custom property interning, inheritance and `var()` resolution with fallbacks and cycle detection
+- [x] Basic block and inline formatting, whitespace collapsing, line breaking and wrapping
+- [x] PNG and SVG rendering backends
 
-#### Phase 4: Binding and reactive layer
+**Typography and painting**
 
+- [ ] **PR #25 — Inherited text color:** carry the active computed style through inline collection and text fragments;
+  support inherited `color` and resolve `currentcolor` when painting borders.
+- [ ] **PR #26 — Font metrics and typography:** make `font-size` and `line-height` affect both text measurement and
+  painting; introduce the foundation for font-family selection.
+- [ ] **PR #27 — Background painting:** add `background-color` and a defined paint order so backgrounds are painted
+  before borders and descendants.
+- [ ] **PR #28 — User-agent defaults:** provide sensible default display and spacing for common semantic HTML elements.
+
+**Document stylesheets and CSS coverage**
+
+- [ ] Apply declarations from `style=""` attributes and `<style>` elements.
+- [ ] Load local `<link rel="stylesheet">` resources, resolving paths relative to the HTML document.
+- [ ] Expand selector support: universal selector, child combinator, attribute selectors, and common structural
+  pseudo-classes, including `odd`, `even` and `an+b` forms of `:nth-child()`.
+
+**Layout and replaced elements**
+
+- [ ] Introduce a CSS length/value model for `px`, percentages, `em`, `rem` and `auto`, with resolution against the
+  appropriate containing block and font size.
+- [ ] Add `box-sizing`, min/max dimensions and auto margins.
+- [ ] Implement basic flexbox: direction, wrapping, gap, alignment, and flex grow/shrink/basis.
+- [ ] Add replaced-element layout, starting with `<img>`, intrinsic dimensions and aspect ratios; begin with local image
+  resources.
+- [ ] Add basic overflow and positioning support.
+
+**Generated content and rendering quality**
+
+- [ ] Implement `::before` and `::after` as generated layout content, not synthetic DOM nodes. Start with string-valued
+  `content` and inline text.
+- [ ] Add a realistic `examples/basic-site/` fixture and regression coverage for its geometry and rendered output.
+- [ ] Improve text shaping, glyph runs, kerning, ligatures, font fallback, baselines and Unicode line breaking.
+- [ ] Expand painting with clipping, opacity, rounded corners and richer background support.
+
+#### Phase 4: Reactive document and runtime
+
+- [ ] DOM mutation APIs and a document lifecycle for style, layout and paint updates
+- [ ] Invalidation manager connecting DOM changes to restyle, relayout and repaint
+- [ ] Incremental style and layout recalculation with caching at appropriate invalidation boundaries
+- [ ] Hit testing and basic input/event dispatch
 - [ ] Bindings between V8 objects and arena DOM nodes
-- [ ] Invalidation manager connecting DOM mutation to restyle, relayout, and repaint
-- [ ] Single-threaded event loop for timers, input and layout frames
+- [ ] Single-threaded event loop for script execution, timers, input and rendering updates
 
-Full text shaping and a more complete painting pipeline remain future work.
+#### Phase 5: Browser infrastructure
 
+- [ ] URL parsing, resolution and document navigation
+- [ ] Resource loading for stylesheets, images, fonts and other document resources
+- [ ] HTTP (S) networking, redirects, caching and resource lifecycle management
+- [ ] Origin model and essential web security boundaries, including same-origin restrictions
+- [ ] Browser-facing shell for opening documents and navigating between them
+
+Incremental layout, JavaScript execution and network loading are intentionally later milestones. The immediate priority is a reliable static rendering pipeline that can handle a representative basic website before the project grows into a reactive browser.
 ---
 
 ### Contributing
