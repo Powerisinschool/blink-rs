@@ -69,7 +69,7 @@ impl Display {
     }
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Color {
     pub r: u8,
     pub g: u8,
@@ -78,16 +78,13 @@ pub struct Color {
 }
 
 impl Color {
-    pub fn new(r: u8, g: u8, b: u8, a: u8) -> Self {
-        Color { r, g, b, a }
+    pub const fn new(r: u8, g: u8, b: u8, a: u8) -> Self {
+        Self { r, g, b, a }
     }
 
-    pub const TRANSPARENT: Self = Color {
-        r: 0,
-        g: 0,
-        b: 0,
-        a: 0,
-    };
+    pub const TRANSPARENT: Self = Self::new(0, 0, 0, 0);
+    pub const WHITE: Self = Self::new(255, 255, 255, 255);
+    pub const BLACK: Self = Self::new(0, 0, 0, 255);
 
     pub fn is_transparent(&self) -> bool {
         self.a == 0
@@ -98,6 +95,15 @@ impl Color {
 pub enum SpecifiedColor {
     CurrentColor,
     Color(Color),
+}
+
+impl SpecifiedColor {
+    pub fn resolve(self, current_color: Color) -> Color {
+        match self {
+            SpecifiedColor::CurrentColor => current_color,
+            SpecifiedColor::Color(color) => color,
+        }
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -185,14 +191,31 @@ impl EdgeSizes<BorderSide> {
     }
 }
 
-#[derive(Default, Debug, Clone)]
+#[derive(Debug, Clone)]
 pub struct ComputedStyle {
+    // Structural properties
     pub display: Display,
     pub width: Option<f32>,
     pub height: Option<f32>,
     pub margin: EdgeSizes,
     pub padding: EdgeSizes,
+    // Visual properties
+    pub color: Color,
     pub border: EdgeSizes<BorderSide>,
+}
+
+impl Default for ComputedStyle {
+    fn default() -> Self {
+        Self {
+            display: Display::default(),
+            width: None,
+            height: None,
+            margin: EdgeSizes::default(),
+            padding: EdgeSizes::default(),
+            color: Color::BLACK,
+            border: EdgeSizes::default(),
+        }
+    }
 }
 
 impl ComputedStyle {
@@ -253,5 +276,22 @@ mod tests {
                 left: 2.5,
             }
         );
+    }
+
+    #[test]
+    fn test_default_color_is_opaque_black() {
+        assert_eq!(ComputedStyle::default().color, Color::BLACK);
+        assert_eq!(
+            ComputedStyle::new(Display::BLOCK, None, None).color,
+            Color::BLACK
+        );
+    }
+
+    #[test]
+    fn test_specified_color_resolve() {
+        let red = Color::new(255, 0, 0, 255);
+        let navy = Color::new(0, 0, 128, 255);
+        assert_eq!(SpecifiedColor::CurrentColor.resolve(red), red);
+        assert_eq!(SpecifiedColor::Color(navy).resolve(red), navy);
     }
 }
