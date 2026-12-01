@@ -7,7 +7,7 @@ pub mod types;
 use blink_core::generator::Generation;
 pub use types::{
     BorderSide, BorderStyle, Color, ComputedStyle, Display, DisplayInside, DisplayOutside,
-    EdgeSizes,
+    EdgeSizes, SpecifiedColor,
 };
 
 use blink_dom::DomNodeId;
@@ -107,8 +107,8 @@ mod tests {
     use blink_css::{CSSStyleSheet, parse_css_into_stylesheet};
     use blink_dom::{Dom, get_tag_index};
 
+    /// Lazy helper to leak the table and interner so we don't have to manage lifetimes in the test
     fn make_test_ctx<'a>(dom: &'a Dom, stylesheet: &'a CSSStyleSheet) -> StyleContext<'a> {
-        // Lazy helper to leak the table and interner so we don't have to manage lifetimes in the test
         let table = Box::leak(Box::new(CustomPropTable::new()));
         let interner = Box::leak(Box::new(PropInterner::new()));
         StyleContext::new(dom, stylesheet, table, interner)
@@ -192,6 +192,40 @@ mod tests {
     }
 
     #[test]
+    fn inherits_color_by_default() {
+        let mut dom = Dom::new();
+
+        let root = dom.add_element(0, None);
+        let parent_attrs = vec![make_attr("id", "parent")].into_boxed_slice();
+        let parent = dom.add_element(get_tag_index("div"), Some(parent_attrs));
+        let child = dom.add_element(get_tag_index("div"), None);
+
+        dom.set_parent(child, parent).expect("Failed to set parent");
+        dom.set_first_child(parent, Some(child))
+            .expect("Failed to set first child");
+        dom.set_parent(parent, root).expect("Failed to set parent");
+        dom.set_first_child(root, Some(parent))
+            .expect("Failed to set first child");
+
+        let mut stylesheet = CSSStyleSheet::new();
+        parse_css_into_stylesheet("div#parent { color: red; }", &mut stylesheet);
+
+        let ctx = make_test_ctx(&dom, &stylesheet);
+        let style_cache = ctx.compute_styles(root, None);
+
+        let expected_color = Color::new(255, 0, 0, 255);
+
+        assert_eq!(
+            style_cache.get_for_node(parent).unwrap().color,
+            expected_color
+        );
+        assert_eq!(
+            style_cache.get_for_node(child).unwrap().color,
+            expected_color
+        );
+    }
+
+    #[test]
     fn inherits_custom_properties() {
         let mut dom = Dom::new();
 
@@ -226,6 +260,186 @@ mod tests {
         let style_cache = ctx.compute_styles(root, None);
 
         assert_eq!(style_cache.get_for_node(child).unwrap().width, Some(100.0));
+    }
+
+    #[test]
+    fn initial_color_is_opaque_black() {
+        let mut dom = Dom::new();
+
+        let root = dom.add_element(0, None);
+        let parent_attrs = vec![make_attr("id", "parent")].into_boxed_slice();
+        let parent = dom.add_element(get_tag_index("div"), Some(parent_attrs));
+        let child_attrs = vec![make_attr("id", "child")].into_boxed_slice();
+        let child = dom.add_element(get_tag_index("div"), Some(child_attrs));
+
+        dom.set_parent(child, parent).expect("Failed to set parent");
+        dom.set_first_child(parent, Some(child))
+            .expect("Failed to set first child");
+        dom.set_parent(parent, root).expect("Failed to set parent");
+        dom.set_first_child(root, Some(parent))
+            .expect("Failed to set first child");
+
+        let mut stylesheet = CSSStyleSheet::new();
+        parse_css_into_stylesheet(
+            "div#parent { color: red; } div#child { color: initial; }",
+            &mut stylesheet,
+        );
+
+        let ctx = make_test_ctx(&dom, &stylesheet);
+        let style_cache = ctx.compute_styles(root, None);
+
+        assert_eq!(
+            style_cache.get_for_node(parent).unwrap().color,
+            Color::new(255, 0, 0, 255)
+        );
+        assert_eq!(style_cache.get_for_node(child).unwrap().color, Color::BLACK,);
+    }
+
+    #[test]
+    fn currentcolor_on_color_inherits() {
+        let mut dom = Dom::new();
+
+        let root = dom.add_element(0, None);
+        let parent_attrs = vec![make_attr("id", "parent")].into_boxed_slice();
+        let parent = dom.add_element(get_tag_index("div"), Some(parent_attrs));
+        let child_attrs = vec![make_attr("id", "child")].into_boxed_slice();
+        let child = dom.add_element(get_tag_index("div"), Some(child_attrs));
+
+        dom.set_parent(child, parent).expect("Failed to set parent");
+        dom.set_first_child(parent, Some(child))
+            .expect("Failed to set first child");
+        dom.set_parent(parent, root).expect("Failed to set parent");
+        dom.set_first_child(root, Some(parent))
+            .expect("Failed to set first child");
+
+        let mut stylesheet = CSSStyleSheet::new();
+        parse_css_into_stylesheet(
+            "div#parent { color: red; } div#child { color: currentcolor; }",
+            &mut stylesheet,
+        );
+
+        let ctx = make_test_ctx(&dom, &stylesheet);
+        let style_cache = ctx.compute_styles(root, None);
+
+        let expected_color = Color::new(255, 0, 0, 255);
+
+        assert_eq!(
+            style_cache.get_for_node(parent).unwrap().color,
+            expected_color
+        );
+        assert_eq!(
+            style_cache.get_for_node(child).unwrap().color,
+            expected_color
+        );
+    }
+
+    #[test]
+    fn invalid_color_keeps_inherited() {
+        let mut dom = Dom::new();
+
+        let root = dom.add_element(0, None);
+        let parent_attrs = vec![make_attr("id", "parent")].into_boxed_slice();
+        let parent = dom.add_element(get_tag_index("div"), Some(parent_attrs));
+        let child_attrs = vec![make_attr("id", "child")].into_boxed_slice();
+        let child = dom.add_element(get_tag_index("div"), Some(child_attrs));
+
+        dom.set_parent(child, parent).expect("Failed to set parent");
+        dom.set_first_child(parent, Some(child))
+            .expect("Failed to set first child");
+        dom.set_parent(parent, root).expect("Failed to set parent");
+        dom.set_first_child(root, Some(parent))
+            .expect("Failed to set first child");
+
+        let mut stylesheet = CSSStyleSheet::new();
+        parse_css_into_stylesheet(
+            "div#parent { color: red; } div#child { color: invalid; }",
+            &mut stylesheet,
+        );
+
+        let ctx = make_test_ctx(&dom, &stylesheet);
+        let style_cache = ctx.compute_styles(root, None);
+
+        let expected_color = Color::new(255, 0, 0, 255);
+
+        assert_eq!(
+            style_cache.get_for_node(parent).unwrap().color,
+            expected_color
+        );
+        assert_eq!(
+            style_cache.get_for_node(child).unwrap().color,
+            expected_color
+        );
+    }
+
+    #[test]
+    fn border_color_inherit_copies_specified_keyword() {
+        let mut dom = Dom::new();
+
+        let root = dom.add_element(0, None);
+        let parent_attrs = vec![make_attr("id", "parent")].into_boxed_slice();
+        let parent = dom.add_element(get_tag_index("div"), Some(parent_attrs));
+        let child_attrs = vec![make_attr("id", "child")].into_boxed_slice();
+        let child = dom.add_element(get_tag_index("div"), Some(child_attrs));
+
+        dom.set_parent(child, parent).expect("Failed to set parent");
+        dom.set_first_child(parent, Some(child))
+            .expect("Failed to set first child");
+        dom.set_parent(parent, root).expect("Failed to set parent");
+        dom.set_first_child(root, Some(parent))
+            .expect("Failed to set first child");
+
+        let mut stylesheet = CSSStyleSheet::new();
+        parse_css_into_stylesheet(
+            r#"
+            div#parent {
+              border: 1px solid currentcolor;
+              color: red;
+            }
+            div#child {
+              border: 1px solid;
+              border-color: inherit;
+              color: green;
+            }"#,
+            &mut stylesheet,
+        );
+
+        let ctx = make_test_ctx(&dom, &stylesheet);
+        let style_cache = ctx.compute_styles(root, None);
+
+        assert_eq!(
+            style_cache.get_for_node(child).unwrap().border.top.color,
+            SpecifiedColor::CurrentColor
+        );
+    }
+
+    #[test]
+    fn unset_resets_non_inherited_property() {
+        let mut dom = Dom::new();
+
+        let root = dom.add_element(0, None);
+        let parent_attrs = vec![make_attr("id", "parent")].into_boxed_slice();
+        let parent = dom.add_element(get_tag_index("div"), Some(parent_attrs));
+        let child_attrs = vec![make_attr("id", "child")].into_boxed_slice();
+        let child = dom.add_element(get_tag_index("div"), Some(child_attrs));
+
+        dom.set_parent(child, parent).expect("Failed to set parent");
+        dom.set_first_child(parent, Some(child))
+            .expect("Failed to set first child");
+        dom.set_parent(parent, root).expect("Failed to set parent");
+        dom.set_first_child(root, Some(parent))
+            .expect("Failed to set first child");
+
+        let mut stylesheet = CSSStyleSheet::new();
+        parse_css_into_stylesheet(
+            "div#parent { width: 100px; } div#child { width: unset; }",
+            &mut stylesheet,
+        );
+
+        let ctx = make_test_ctx(&dom, &stylesheet);
+        let style_cache = ctx.compute_styles(root, None);
+
+        assert_eq!(style_cache.get_for_node(parent).unwrap().width, Some(100.0));
+        assert_eq!(style_cache.get_for_node(child).unwrap().width, None);
     }
 
     #[test]
