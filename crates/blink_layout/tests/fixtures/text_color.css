@@ -1,0 +1,83 @@
+:root {
+    --accent: #c00;
+}
+
+body {
+    color: navy;
+}
+
+.red {
+    color: red;
+}
+
+#wrapped {
+    width: 100px;
+}
+
+.reset {
+    color: initial;
+}
+
+.cc {
+    color: currentcolor;
+}
+
+.lo {
+    color: red;
+}
+
+.lo.hi {
+    color: currentcolor;
+}
+
+.invalid {
+    color: notacolor;
+}
+
+.accent {
+    color: var(--accent);
+}
+
+.box, .box2, .border-child {
+    width: 20px;
+    height: 8px;
+}
+
+.box {
+    color: green;
+    border: 2px solid;
+}
+
+.box2 {
+    border: 2px solid currentcolor;
+}
+
+.box2 {
+    color: purple;
+}
+
+.border-parent {
+    width: 24px;
+    color: red;
+    border: 2px solid currentcolor;
+}
+
+.border-child {
+    border: 2px solid;
+    border-color: blue;
+    color: green;
+}
+
+.border-parent .border-child {
+    border-color: inherit;
+}
+
+.badge {
+    display: inline-block;
+    color: purple;
+}
+
+.hidden {
+    display: none;
+    color: lime;
+}

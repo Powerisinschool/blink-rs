@@ -108,6 +108,8 @@ Blink(e)rs takes the single-threaded, constraint-driven layout model of Chromium
   - `display` (`block`, `inline`, `inline-block`, `none`)
   - `width` and `height` (`px`), which set the content box
   - `margin`, `padding` and their per-side longhands, with 1–4 value expansion. Margins may be negative; padding is clamped to 0.
+  - `color` supports hex, CSS 2.1 named colors, `transparent`, and `currentcolor`. Parsing for `rgb()` and `hsl()` is
+    pending.
   - `border`, `border-width`, `border-style`, `border-color` and their per-side longhands. Widths are clamped to 0. Styles: `none`, `hidden`, `solid`. Colors: hex (3, 6 or 8 digits), the CSS 2.1 named colors, `transparent`, `currentcolor`.
 - Each node's computed style is computed once and stored in a shared `StyleCache`. Entries are checked against the node's generation, so they stay valid as the DOM changes. Fragments refer to their style by `ComputedStyleId` rather than owning a copy.
 - A small built-in user-agent default maps tags to a default `display` (for example `div` → block, `head` → none).
@@ -131,7 +133,8 @@ Blink(e)rs takes the single-threaded, constraint-driven layout model of Chromium
 #### Rendering (`blink_render`)
 
 - Basic glyph rasterization and fragment rendering are supported.
-- Borders are filled per side using the computed border colors (default black).
+- Text uses the fragment's computed `color`. Borders are filled per side, resolving `currentcolor` against the box's
+  computed `color` at paint time.
 - Fragment wireframes are drawn only when `DEBUG_WIREFRAMES` is set.
 - `render_to_png_with_options` takes the fragment arena, the `StyleCache`, the output size and path, and a `RenderOptions` value (font, font size, debug wireframes).
 
@@ -151,9 +154,8 @@ Known gaps, many of which are good places to start contributing (see [CONTRIBUTI
 - Only `px` lengths are parsed (no percentages, `em`, etc.).
 - Only `none`, `hidden` and `solid` borders. Other styles (`dashed`, `dotted`, `double`) make the whole declaration invalid.
 - No `position`, floats, or flexbox.
-- No implicit property inheritance. Only the explicit `inherit` and `initial` keywords (and `all: initial`) are handled.
-  None of the supported properties are inherited in CSS, so this only starts to matter once `color` and font properties
-  exist.
+- `color` inherits implicitly and defaults to opaque black. Other supported regular properties require explicit
+  `inherit` to take their parent's value.
 - No child, sibling or attribute selectors, no pseudo-classes other than `:root` and `:nth-child(<integer>)`, no
   `!important`.
 - `var()` resolves against a `CustomPropTable` that the caller must build with `CustomPropTable::build`. The engine does
@@ -193,13 +195,19 @@ cargo test --workspace --features blink_dom/dense-core
 Unit tests cover selector matching, specificity, descendant chains, length parsing, custom-element tag interning, and
 attribute lookup across text and `<br>` nodes.
 
-The golden layout tests cover six fixtures: `basic`, `inline_wrapping`, `mixed_block_inline`, `nested_inline`, `display_none`, and `box_model`. Run them with:
+The golden layout tests cover seven fixtures. The geometry fixtures are `basic`, `inline_wrapping`,
+`mixed_block_inline`, `nested_inline`, `display_none`, and `box_model`.
+The paint-aware `text_color` fixture also records text colors and resolved border colors as `#rrggbbaa`. Border colors
+are listed in top, right, bottom, left order on boxes with a nonzero border width.
+
+Run the fixtures with:
 
 ```sh
 cargo test -p blink_layout --test golden_layout
 ```
 
-If you change the layout engine, update the expected rectangles in `crates/blink_layout/tests/fixtures/` and commit them. A page that renders "about right" is not a test. To regenerate the expected rectangles for all fixtures, run:
+Review and commit any intentional changes to the expected dumps in `crates/blink_layout/tests/fixtures/`. Regenerate the
+dumps with:
 
 ```sh
 BLESS=1 cargo test -p blink_layout --test golden_layout
@@ -249,8 +257,8 @@ networking and browser chrome are not required for this milestone.
 
 **Typography and painting**
 
-- [ ] **PR #25 — Inherited text color:** carry the active computed style through inline collection and text fragments;
-  support inherited `color` and resolve `currentcolor` when painting borders.
+- [x] **Inherited text color:** carry the active computed style through inline collection and text fragments; support
+  inherited `color` and resolve `currentcolor` when painting borders.
 - [ ] **PR #26 — Font metrics and typography:** make `font-size` and `line-height` affect both text measurement and
   painting; introduce the foundation for font-family selection.
 - [ ] **PR #27 — Background painting:** add `background-color` and a defined paint order so backgrounds are painted

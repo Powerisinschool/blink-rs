@@ -2,6 +2,7 @@
 //!
 //! Each fixture `tests/fixtures/<name>.{html,css}` is laid out and dumped as an
 //! indented text tree (one line per fragment: label, absolute origin, size).
+//! Paint-aware fixtures also include text colors and resolved border colors.
 //! The dump is compared with `tests/fixtures/<name>.expected.txt`.
 //!
 //! To accept an intentional change, regenerate the expected files and review the diff:
@@ -13,8 +14,9 @@ use blink_dom::Dom;
 use blink_html::parse_html;
 use blink_layout::layout::ConstraintSpace;
 use blink_layout::layout::LayoutContext;
-use blink_layout::layout::{FragmentArena, LayoutFragmentId};
+use blink_layout::layout::{FragmentArena, FragmentKind, LayoutFragment, LayoutFragmentId};
 use blink_layout::style::context::StyleContext;
+use blink_layout::style::{Color, StyleCache};
 use std::env;
 use std::fmt::Write;
 use std::fs;
@@ -23,7 +25,7 @@ use std::path::PathBuf;
 /// Viewport used for every golden test.
 const VIEWPORT: (f32, f32) = (800.0, 600.0);
 
-fn layout_fixture(html: &str, css: &str) -> (Dom, FragmentArena) {
+fn layout_fixture(html: &str, css: &str) -> (Dom, FragmentArena, StyleCache) {
     let dom = parse_html(html);
     let Some(virtual_root_id) = dom.root_node_id() else {
         panic!("Document should have a root node");
@@ -51,7 +53,7 @@ fn layout_fixture(html: &str, css: &str) -> (Dom, FragmentArena) {
 
     let arena = ctx.build_layout_tree(space);
 
-    (dom, arena)
+    (dom, arena, style_cache)
 }
 
 /// `div#app-root`, `span.nav-item`, `div.menu-link.active`, `p`, ...
@@ -78,10 +80,10 @@ fn label(dom: &Dom, id: blink_dom::DomNodeId) -> String {
     s
 }
 
-fn dump(dom: &Dom, arena: &FragmentArena) -> String {
+fn dump(dom: &Dom, arena: &FragmentArena, paint: Option<&StyleCache>) -> String {
     let mut out = String::new();
     if let Some(root_id) = arena.get_root() {
-        dump_node(dom, arena, root_id, 0, 0.0, 0.0, &mut out);
+        dump_node(dom, arena, root_id, 0, (0.0, 0.0), paint, &mut out);
     }
 
     out
@@ -92,22 +94,22 @@ fn dump_node(
     arena: &FragmentArena,
     fragment_id: LayoutFragmentId,
     depth: usize,
-    parent_x: f32,
-    parent_y: f32,
+    parent_origin: (f32, f32),
+    paint: Option<&StyleCache>,
     out: &mut String,
 ) {
     let fragment = &arena
         .get_fragment(fragment_id)
         .expect("fragment index out of bounds");
-    let abs_x = parent_x + fragment.origin().x;
-    let abs_y = parent_y + fragment.origin().y;
+    let abs_x = parent_origin.0 + fragment.origin().x;
+    let abs_y = parent_origin.1 + fragment.origin().y;
 
     let name = fragment
         .dom_node
         .map(|id| label(dom, id))
         .unwrap_or_else(|| "<anonymous>".to_string());
 
-    writeln!(
+    write!(
         out,
         "{}{} @ ({:.1}, {:.1}) {:.1}x{:.1}",
         "  ".repeat(depth),
@@ -119,14 +121,63 @@ fn dump_node(
     )
     .unwrap();
 
+    if let Some(style_cache) = paint {
+        dump_paint(fragment, style_cache, out);
+    }
+    out.push('\n');
+
     let mut child = fragment.first_child();
     while let Some(child_id) = child {
-        dump_node(dom, arena, child_id, depth + 1, abs_x, abs_y, out);
+        dump_node(dom, arena, child_id, depth + 1, (abs_x, abs_y), paint, out);
         child = arena.get_fragment(child_id).unwrap().next_sibling();
     }
 }
 
+fn rgba_hex(color: Color) -> String {
+    format!(
+        "#{:02x}{:02x}{:02x}{:02x}",
+        color.red(),
+        color.green(),
+        color.blue(),
+        color.alpha(),
+    )
+}
+
+fn dump_paint(fragment: &LayoutFragment, style_cache: &StyleCache, out: &mut String) {
+    match &fragment.kind {
+        FragmentKind::Text(text) => {
+            let style = fragment
+                .get_style_from_cache(style_cache)
+                .unwrap_or_else(|| panic!("text fragment {text:?} has no computed style"));
+            write!(out, " color={}", rgba_hex(style.color)).unwrap();
+        }
+        FragmentKind::Box => {
+            if let Some(style) = fragment.get_style_from_cache(style_cache) {
+                let border = style.border;
+                let widths = border.widths();
+                if [widths.top, widths.right, widths.bottom, widths.left]
+                    .into_iter()
+                    .any(|width| width > 0.0)
+                {
+                    let colors = [border.top, border.right, border.bottom, border.left]
+                        .map(|side| rgba_hex(side.color.resolve(style.color)));
+                    write!(out, " border={}", colors.join(",")).unwrap();
+                }
+            }
+        }
+        FragmentKind::Line => {}
+    }
+}
+
 fn assert_golden(name: &str) {
+    assert_golden_fixture(name, false);
+}
+
+fn assert_golden_paint(name: &str) {
+    assert_golden_fixture(name, true);
+}
+
+fn assert_golden_fixture(name: &str, include_paint: bool) {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let read = |ext: &str| {
         let path = dir.join(format!("{name}.{ext}"));
@@ -135,8 +186,8 @@ fn assert_golden(name: &str) {
 
     let html = read("html");
     let css = read("css");
-    let (dom, arena) = layout_fixture(&html, &css);
-    let actual = dump(&dom, &arena);
+    let (dom, arena, style_cache) = layout_fixture(&html, &css);
+    let actual = dump(&dom, &arena, include_paint.then_some(&style_cache));
 
     let expected_path = dir.join(format!("{name}.expected.txt"));
 
@@ -187,4 +238,9 @@ fn display_none() {
 #[test]
 fn box_model() {
     assert_golden("box_model");
+}
+
+#[test]
+fn text_color() {
+    assert_golden_paint("text_color");
 }
