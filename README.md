@@ -43,7 +43,7 @@ Blink(e)rs takes the single-threaded, constraint-driven layout model of Chromium
 >
 > This is an independent project. It is not affiliated with Google or the Chromium project; Blink and LayoutNG are used as architectural references only.
 
-![Phase 3 output: standard render for assets/test.html](docs/phase3-output.png)
+![Phase 3 output: standard render for assets/test.html](docs/phase3-output-2.png)
 
 *Standard render of [`assets/test.html`](assets/test.html) and [`assets/test.css`](assets/test.css). Run with `DEBUG_WIREFRAMES=1` to overlay fragment outlines.*
 
