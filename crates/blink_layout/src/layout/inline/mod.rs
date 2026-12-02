@@ -1,5 +1,5 @@
 use crate::geom::{PhysicalOffset, PhysicalRect, PhysicalSize};
-use crate::layout::inline::collect::PreparedInlineItemKind;
+use crate::layout::inline::collect::{PreparedInlineItemKind, collect_inline_items};
 use crate::layout::inline::line_breaker::Line;
 use crate::layout::{
     FragmentArena, FragmentKind, LayoutContext, LayoutFragment, LayoutFragmentId, TextMeasurer,
@@ -10,6 +10,28 @@ mod atomic;
 mod collect;
 mod line_breaker;
 mod prepare;
+
+pub(super) struct InlineRun {
+    parent: DomNodeId,
+    nodes: Vec<DomNodeId>,
+}
+
+impl InlineRun {
+    pub(super) fn new(parent: DomNodeId) -> Self {
+        Self {
+            parent,
+            nodes: vec![],
+        }
+    }
+
+    pub(super) fn push(&mut self, node: DomNodeId) {
+        self.nodes.push(node);
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+}
 
 fn build_line_fragments<M: TextMeasurer + ?Sized>(
     lines: Vec<Line>,
@@ -38,7 +60,11 @@ fn build_line_fragments<M: TextMeasurer + ?Sized>(
         // next_sibling link after it's already been set by a previous iteration
         for (x, item) in positioned_items.into_iter().rev() {
             match item.kind {
-                PreparedInlineItemKind::TextSegment { dom_node, text } => {
+                PreparedInlineItemKind::TextSegment {
+                    dom_node,
+                    text,
+                    style,
+                } => {
                     let text_rect = PhysicalRect::new(
                         PhysicalOffset::new(x, 0.0),
                         PhysicalSize::new(item.fit_width, item.height),
@@ -47,7 +73,7 @@ fn build_line_fragments<M: TextMeasurer + ?Sized>(
                     let fragment = LayoutFragment::new(
                         Some(dom_node),
                         text_rect,
-                        None,
+                        style,
                         FragmentKind::Text(text.clone()),
                     )
                     .with_next_sibling(next_child_id);
@@ -90,7 +116,7 @@ fn build_line_fragments<M: TextMeasurer + ?Sized>(
 }
 
 pub(super) fn layout_inline_run<M: TextMeasurer + ?Sized>(
-    inline_run: &mut Vec<DomNodeId>,
+    run: &mut InlineRun,
     max_width: f32,
     content_origin: PhysicalOffset,
     current_y_cursor: &mut f32,
@@ -98,7 +124,7 @@ pub(super) fn layout_inline_run<M: TextMeasurer + ?Sized>(
     arena: &mut FragmentArena,
     child_fragments: &mut Vec<LayoutFragment>,
 ) -> f32 {
-    let items = collect::collect_inline_items(inline_run, ctx);
+    let items = collect_inline_items(Some(run.parent), &run.nodes, ctx);
     let prepared_items = prepare::prepare_inline_items(items, ctx, max_width, arena);
 
     let min_line_height = ctx.text_measurer.line_height();
@@ -112,7 +138,7 @@ pub(super) fn layout_inline_run<M: TextMeasurer + ?Sized>(
         arena,
         child_fragments,
     );
-    inline_run.clear();
+    run.nodes.clear();
 
     run_max_width
 }

@@ -15,8 +15,11 @@ pub(super) fn cascade_properties(
     matched_rules.sort_by_key(|a| a.specificity());
     let matched_rules = &*matched_rules; // Freeze the matched_rules slice to prevent further modifications
 
-    let mut style = ComputedStyle::new(display, None, None);
-    let default_style = style.clone();
+    let default_style = ComputedStyle::new(display, None, None);
+    let parent_color = parent_style.map_or(Color::BLACK, |p| p.color);
+
+    let mut style = default_style.clone();
+    style.color = parent_color;
 
     for rule in matched_rules {
         let Some(props) = rule.properties(ctx.stylesheet) else {
@@ -35,10 +38,21 @@ pub(super) fn cascade_properties(
                 continue; // Skip if the value cannot be resolved
             };
 
-            match value.trim() {
+            match value.trim().to_ascii_lowercase().as_str() {
                 "inherit" => {
                     inherit_property(&mut style, parent_style, &default_style, name);
                     continue; // Skip further processing for inherited properties
+                }
+                "unset" => {
+                    if name == "all" {
+                        style = default_style.clone();
+                        inherit_property(&mut style, parent_style, &default_style, "color");
+                    } else if is_inherited(name) {
+                        inherit_property(&mut style, parent_style, &default_style, name);
+                    } else {
+                        inherit_property(&mut style, None, &default_style, name);
+                    }
+                    continue; // Skip further processing for unset properties
                 }
                 "initial" => {
                     inherit_property(&mut style, None, &default_style, name);
@@ -50,9 +64,6 @@ pub(super) fn cascade_properties(
             let value = value.as_str();
 
             match name {
-                "all" if value.trim() == "initial" => {
-                    style = ComputedStyle::new(display, None, None);
-                }
                 "display" => {
                     if let Some(d) = parse_display(value) {
                         style.display = d;
@@ -72,6 +83,11 @@ pub(super) fn cascade_properties(
                         style.height = Some(h);
                     }
                 }
+                "color" => {
+                    if let Some(c) = parse_color(value) {
+                        style.color = c.resolve(parent_color);
+                    }
+                }
                 name if name.starts_with("margin") => {
                     apply_edge_declaration(name, "margin", value, true, &mut style.margin);
                 }
@@ -87,6 +103,10 @@ pub(super) fn cascade_properties(
     }
 
     style
+}
+
+fn is_inherited(name: &str) -> bool {
+    matches!(name, "color")
 }
 
 fn inherit_property(
@@ -160,6 +180,7 @@ fn inherit_property(
         "display" => copy_field!(display),
         "width" => copy_field!(width),
         "height" => copy_field!(height),
+        "color" => copy_field!(color),
         _ if name.starts_with("margin") => {
             match_edges!("margin", margin);
         }
@@ -249,7 +270,7 @@ fn apply_border_properties(name: &str, value: &str, border: &mut EdgeSizes<Borde
         "-color" => {
             if let Some(parsed) = value
                 .split_whitespace()
-                .map(parse_border_color)
+                .map(parse_color)
                 .collect::<Option<Vec<_>>>()
                 && let Some(edges) = expand_four_sides(&parsed)
             {
@@ -289,7 +310,7 @@ fn apply_border_properties(name: &str, value: &str, border: &mut EdgeSizes<Borde
                     }
                 }
                 "-color" => {
-                    if let Some(c) = parse_border_color(value) {
+                    if let Some(c) = parse_color(value) {
                         side_target.color = c;
                     }
                 }
@@ -368,20 +389,20 @@ fn parse_hex_color(hex_str: &str) -> Option<Color> {
             let r = u8::from_str_radix(&hex_str[0..1], 16).ok()? * 17;
             let g = u8::from_str_radix(&hex_str[1..2], 16).ok()? * 17;
             let b = u8::from_str_radix(&hex_str[2..3], 16).ok()? * 17;
-            Color { r, g, b, a: 255 }
+            Color::new(r, g, b, 255)
         }
         6 => {
             let r = u8::from_str_radix(&hex_str[0..2], 16).ok()?;
             let g = u8::from_str_radix(&hex_str[2..4], 16).ok()?;
             let b = u8::from_str_radix(&hex_str[4..6], 16).ok()?;
-            Color { r, g, b, a: 255 }
+            Color::new(r, g, b, 255)
         }
         8 => {
             let r = u8::from_str_radix(&hex_str[0..2], 16).ok()?;
             let g = u8::from_str_radix(&hex_str[2..4], 16).ok()?;
             let b = u8::from_str_radix(&hex_str[4..6], 16).ok()?;
             let a = u8::from_str_radix(&hex_str[6..8], 16).ok()?;
-            Color { r, g, b, a }
+            Color::new(r, g, b, a)
         }
         _ => return None,
     };
@@ -389,7 +410,7 @@ fn parse_hex_color(hex_str: &str) -> Option<Color> {
     Some(color)
 }
 
-fn parse_border_color(value: &str) -> Option<SpecifiedColor> {
+fn parse_color(value: &str) -> Option<SpecifiedColor> {
     let v = value.trim().to_ascii_lowercase();
 
     Some(match v.as_str() {
@@ -398,108 +419,23 @@ fn parse_border_color(value: &str) -> Option<SpecifiedColor> {
         "transparent" => SpecifiedColor::Color(Color::TRANSPARENT),
         v if v.starts_with('#') => parse_hex_color(&v[1..]).map(SpecifiedColor::Color)?,
         v => SpecifiedColor::Color(match v {
-            "black" => Color {
-                r: 0,
-                g: 0,
-                b: 0,
-                a: 255,
-            },
-            "silver" => Color {
-                r: 192,
-                g: 192,
-                b: 192,
-                a: 255,
-            },
-            "gray" | "grey" => Color {
-                r: 128,
-                g: 128,
-                b: 128,
-                a: 255,
-            },
-            "white" => Color {
-                r: 255,
-                g: 255,
-                b: 255,
-                a: 255,
-            },
-            "maroon" => Color {
-                r: 128,
-                g: 0,
-                b: 0,
-                a: 255,
-            },
-            "red" => Color {
-                r: 255,
-                g: 0,
-                b: 0,
-                a: 255,
-            },
-            "purple" => Color {
-                r: 128,
-                g: 0,
-                b: 128,
-                a: 255,
-            },
-            "fuchsia" | "magenta" => Color {
-                r: 255,
-                g: 0,
-                b: 255,
-                a: 255,
-            },
-            "green" => Color {
-                r: 0,
-                g: 128,
-                b: 0,
-                a: 255,
-            },
-            "lime" => Color {
-                r: 0,
-                g: 255,
-                b: 0,
-                a: 255,
-            },
-            "olive" => Color {
-                r: 128,
-                g: 128,
-                b: 0,
-                a: 255,
-            },
-            "yellow" => Color {
-                r: 255,
-                g: 255,
-                b: 0,
-                a: 255,
-            },
-            "navy" => Color {
-                r: 0,
-                g: 0,
-                b: 128,
-                a: 255,
-            },
-            "blue" => Color {
-                r: 0,
-                g: 0,
-                b: 255,
-                a: 255,
-            },
-            "teal" => Color {
-                r: 0,
-                g: 128,
-                b: 128,
-                a: 255,
-            },
-            "aqua" | "cyan" => Color {
-                r: 0,
-                g: 255,
-                b: 255,
-                a: 255,
-            },
-            "orange" => Color {
-                r: 255,
-                g: 165,
-                b: 0,
-                a: 255,
-            }, // CSS 2.1 addition
+            "black" => Color::new(0, 0, 0, 255),
+            "silver" => Color::new(192, 192, 192, 255),
+            "gray" | "grey" => Color::new(128, 128, 128, 255),
+            "white" => Color::new(255, 255, 255, 255),
+            "maroon" => Color::new(128, 0, 0, 255),
+            "red" => Color::new(255, 0, 0, 255),
+            "purple" => Color::new(128, 0, 128, 255),
+            "fuchsia" | "magenta" => Color::new(255, 0, 255, 255),
+            "green" => Color::new(0, 128, 0, 255),
+            "lime" => Color::new(0, 255, 0, 255),
+            "olive" => Color::new(128, 128, 0, 255),
+            "yellow" => Color::new(255, 255, 0, 255),
+            "navy" => Color::new(0, 0, 128, 255),
+            "blue" => Color::new(0, 0, 255, 255),
+            "teal" => Color::new(0, 128, 128, 255),
+            "aqua" | "cyan" => Color::new(0, 255, 255, 255),
+            "orange" => Color::new(255, 165, 0, 255), // CSS 2.1 addition
             _ => return None,
         }),
     })
@@ -519,7 +455,7 @@ fn parse_border_shorthand(value: &str) -> Option<BorderSide> {
         } else if let Some(w) = parse_px_value(part) {
             side.width = w.max(0.0);
         } else {
-            let c = parse_border_color(part)?;
+            let c = parse_color(part)?;
             side.color = c;
         }
     }
@@ -554,43 +490,31 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_border_color() {
+    fn test_parse_color() {
         // Hex Color
         assert_eq!(
-            parse_border_color("#ff00ff"),
-            Some(SpecifiedColor::Color(Color {
-                r: 255,
-                g: 0,
-                b: 255,
-                a: 255
-            }))
+            parse_color("#ff00ff"),
+            Some(SpecifiedColor::Color(Color::new(255, 0, 255, 255)))
         );
 
         // Named Color
         assert_eq!(
-            parse_border_color("white"),
-            Some(SpecifiedColor::Color(Color {
-                r: 255,
-                g: 255,
-                b: 255,
-                a: 255
-            }))
+            parse_color("white"),
+            Some(SpecifiedColor::Color(Color::new(255, 255, 255, 255)))
         );
 
         // Transparent
         assert_eq!(
-            parse_border_color("transparent"),
-            Some(SpecifiedColor::Color(Color {
-                r: 0,
-                g: 0,
-                b: 0,
-                a: 0
-            }))
+            parse_color("transparent"),
+            Some(SpecifiedColor::Color(Color::new(0, 0, 0, 0)))
         );
+
+        // Invalid Color
+        assert_eq!(parse_color("inherit"), None);
 
         // Inherited color
         assert_eq!(
-            parse_border_color("currentcolor"),
+            parse_color("currentcolor"),
             Some(SpecifiedColor::CurrentColor)
         );
     }
@@ -656,53 +580,33 @@ mod tests {
     fn test_parse_border_shorthand_and_colors() {
         // 3-digit and 8-digit hex colors
         assert_eq!(
-            parse_border_color("#f0a"),
-            Some(SpecifiedColor::Color(Color {
-                r: 255,
-                g: 0,
-                b: 170,
-                a: 255,
-            }))
+            parse_color("#f0a"),
+            Some(SpecifiedColor::Color(Color::new(255, 0, 170, 255)))
         );
         assert_eq!(
-            parse_border_color("#11223380"),
-            Some(SpecifiedColor::Color(Color {
-                r: 0x11,
-                g: 0x22,
-                b: 0x33,
-                a: 0x80,
-            }))
+            parse_color("#11223380"),
+            Some(SpecifiedColor::Color(Color::new(0x11, 0x22, 0x33, 0x80)))
         );
 
         // Case-insensitivity and invalid hex strings
         assert_eq!(
-            parse_border_color("CURRENTCOLOR"),
+            parse_color("CURRENTCOLOR"),
             Some(SpecifiedColor::CurrentColor)
         );
         assert_eq!(
-            parse_border_color("ReD"),
-            Some(SpecifiedColor::Color(Color {
-                r: 255,
-                g: 0,
-                b: 0,
-                a: 255,
-            }))
+            parse_color("ReD"),
+            Some(SpecifiedColor::Color(Color::new(255, 0, 0, 255)))
         );
-        assert_eq!(parse_border_color("#12"), None);
-        assert_eq!(parse_border_color("#12345"), None);
-        assert_eq!(parse_border_color("#gggggg"), None);
+        assert_eq!(parse_color("#12"), None);
+        assert_eq!(parse_color("#12345"), None);
+        assert_eq!(parse_color("#gggggg"), None);
 
         assert_eq!(
             parse_border_shorthand("2px solid #00ff00"),
             Some(BorderSide {
                 width: 2.0,
                 style: BorderStyle::Solid,
-                color: SpecifiedColor::Color(Color {
-                    r: 0,
-                    g: 255,
-                    b: 0,
-                    a: 255,
-                }),
+                color: SpecifiedColor::Color(Color::new(0, 255, 0, 255)),
             })
         );
         assert_eq!(
@@ -710,12 +614,7 @@ mod tests {
             Some(BorderSide {
                 width: 4.0,
                 style: BorderStyle::Solid,
-                color: SpecifiedColor::Color(Color {
-                    r: 0,
-                    g: 0,
-                    b: 255,
-                    a: 255,
-                }),
+                color: SpecifiedColor::Color(Color::new(0, 0, 255, 255)),
             })
         );
         assert_eq!(

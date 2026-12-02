@@ -1,10 +1,9 @@
 use blink_layout::geom::PhysicalOffset;
 use blink_layout::layout::{FragmentArena, FragmentKind, LayoutFragment};
-use blink_layout::style::types::SpecifiedColor;
-use blink_layout::style::{BorderSide, EdgeSizes, StyleCache};
+use blink_layout::style::{BorderSide, Color, EdgeSizes, StyleCache};
 use blink_layout::walker::{FragmentWalker, Renderer};
 use fontdue::Font;
-use tiny_skia::{Color, ColorU8, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform};
+use tiny_skia::{ColorU8, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform};
 
 pub struct Canvas {
     pub pixmap: Pixmap,
@@ -13,7 +12,7 @@ pub struct Canvas {
 impl Canvas {
     pub fn new(width: u32, height: u32) -> Self {
         let mut pixmap = Pixmap::new(width, height).expect("Failed to create Pixmap");
-        pixmap.fill(Color::WHITE);
+        pixmap.fill(tiny_skia::Color::WHITE);
         Self { pixmap }
     }
 
@@ -24,11 +23,12 @@ impl Canvas {
         width: f32,
         height: f32,
         borders: EdgeSizes<BorderSide>,
+        current_color: Color,
     ) {
         let widths = borders.widths();
-        let resolve_color = |side: BorderSide| match side.color {
-            SpecifiedColor::Color(c) => ColorU8::from_rgba(c.r, c.g, c.b, c.a),
-            SpecifiedColor::CurrentColor => ColorU8::from_rgba(0, 0, 0, 255), // default "currentcolor" = black
+        let resolve_color = |side: BorderSide| {
+            let color = side.color.resolve(current_color);
+            ColorU8::from_rgba(color.red(), color.green(), color.blue(), color.alpha())
         };
 
         if widths.top > 0.0 {
@@ -101,7 +101,15 @@ impl Canvas {
         }
     }
 
-    fn draw_text(&mut self, text_content: &str, x: f32, y: f32, font: &Font, font_size: f32) {
+    fn draw_text(
+        &mut self,
+        text_content: &str,
+        x: f32,
+        y: f32,
+        font: &Font,
+        font_size: f32,
+        color: Color,
+    ) {
         let mut cursor_x = x;
 
         let baseline_y = y + font
@@ -138,16 +146,23 @@ impl Canvas {
                             if let Some(pixel) = self.pixmap.pixels_mut().get_mut(
                                 (pixel_y as u32 * pixmap_width) as usize + pixel_x as u32 as usize,
                             ) {
-                                let old_alpha = pixel.alpha() as f32 / 255.0;
-                                let combined_alpha = alpha + old_alpha * (1.0 - alpha);
+                                let a = alpha * (color.alpha() as f32 / 255.0);
+                                let inv = 1.0 - a;
 
-                                let factor = 1.0 - alpha;
-                                let r = (pixel.red() as f32 * factor) as u8;
-                                let g = (pixel.green() as f32 * factor) as u8;
-                                let b = (pixel.blue() as f32 * factor) as u8;
-                                let a = (combined_alpha * 255.0) as u8;
+                                let out_a = (255.0 * a + pixel.alpha() as f32 * inv).round() as u8;
+                                let blend = |src: u8, dst: u8| {
+                                    ((src as f32 * a + dst as f32 * inv).round() as u8).min(out_a)
+                                };
 
-                                *pixel = ColorU8::from_rgba(r, g, b, a).premultiply();
+                                let r = blend(color.red(), pixel.red());
+                                let g = blend(color.green(), pixel.green());
+                                let b = blend(color.blue(), pixel.blue());
+
+                                if let Some(p) =
+                                    tiny_skia::PremultipliedColorU8::from_rgba(r, g, b, out_a)
+                                {
+                                    *pixel = p;
+                                }
                             }
                         }
                     }
@@ -198,6 +213,7 @@ impl Renderer for CanvasRenderer<'_> {
         match &fragment.kind {
             FragmentKind::Box => {
                 let borders = style.map(|s| s.border).unwrap_or_default();
+                let current_color = style.map(|s| s.color).unwrap_or(Color::BLACK);
 
                 self.canvas.draw_borders(
                     abs_origin.x,
@@ -205,6 +221,7 @@ impl Renderer for CanvasRenderer<'_> {
                     fragment.width(),
                     fragment.height(),
                     borders,
+                    current_color,
                 );
 
                 if self.debug_wireframes {
@@ -219,8 +236,15 @@ impl Renderer for CanvasRenderer<'_> {
             }
             FragmentKind::Line => {}
             FragmentKind::Text(text) => {
-                self.canvas
-                    .draw_text(text, abs_origin.x, abs_origin.y, &self.font, self.font_size);
+                let color = style.map_or(Color::BLACK, |s| s.color);
+                self.canvas.draw_text(
+                    text,
+                    abs_origin.x,
+                    abs_origin.y,
+                    &self.font,
+                    self.font_size,
+                    color,
+                );
             }
         }
     }
@@ -333,4 +357,30 @@ pub fn render_to_png_with_options(
 }
 
 #[cfg(test)]
-mod tests {}
+mod tests {
+    use super::Canvas;
+    use blink_layout::style::{BorderSide, BorderStyle, Color, EdgeSizes, SpecifiedColor};
+    use tiny_skia::ColorU8;
+
+    #[test]
+    fn border_pixel_paints_red() {
+        let mut canvas = Canvas::new(10, 10);
+        let borders = EdgeSizes::all(BorderSide {
+            color: SpecifiedColor::CurrentColor,
+            width: 2.0,
+            style: BorderStyle::Solid,
+        });
+        let red = Color::new(255, 0, 0, 255);
+
+        canvas.draw_borders(0.0, 0.0, 10.0, 10.0, borders, red);
+
+        assert_eq!(
+            canvas.pixmap.pixel(0, 5).unwrap().demultiply(),
+            ColorU8::from_rgba(255, 0, 0, 255),
+        );
+        assert_eq!(
+            canvas.pixmap.pixel(2, 5).unwrap().demultiply(),
+            ColorU8::from_rgba(255, 255, 255, 255),
+        );
+    }
+}

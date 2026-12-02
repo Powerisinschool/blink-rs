@@ -34,6 +34,7 @@ pub(crate) fn prepare_inline_items<T: TextMeasurer + ?Sized>(
                                 kind: PreparedInlineItemKind::TextSegment {
                                     dom_node: item.dom_node,
                                     text: word,
+                                    style: item.style,
                                 },
                                 width: fit_width + space_width,
                                 fit_width,
@@ -51,6 +52,7 @@ pub(crate) fn prepare_inline_items<T: TextMeasurer + ?Sized>(
                     kind: PreparedInlineItemKind::TextSegment {
                         dom_node: item.dom_node,
                         text: current_text.clone(),
+                        style: item.style,
                     },
                     width,
                     fit_width: width,

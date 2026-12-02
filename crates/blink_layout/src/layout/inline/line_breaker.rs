@@ -108,6 +108,7 @@ mod tests {
             kind: PreparedInlineItemKind::TextSegment {
                 dom_node,
                 text: text.to_string(),
+                style: None,
             },
             width,
             fit_width,
