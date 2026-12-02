@@ -71,10 +71,10 @@ impl Display {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Color {
-    pub r: u8,
-    pub g: u8,
-    pub b: u8,
-    pub a: u8,
+    r: u8,
+    g: u8,
+    b: u8,
+    a: u8,
 }
 
 impl Color {
@@ -88,6 +88,22 @@ impl Color {
 
     pub fn is_transparent(&self) -> bool {
         self.a == 0
+    }
+
+    pub fn red(&self) -> u8 {
+        self.r
+    }
+
+    pub fn green(&self) -> u8 {
+        self.g
+    }
+
+    pub fn blue(&self) -> u8 {
+        self.b
+    }
+
+    pub fn alpha(&self) -> u8 {
+        self.a
     }
 }
 

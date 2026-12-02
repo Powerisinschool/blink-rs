@@ -389,20 +389,20 @@ fn parse_hex_color(hex_str: &str) -> Option<Color> {
             let r = u8::from_str_radix(&hex_str[0..1], 16).ok()? * 17;
             let g = u8::from_str_radix(&hex_str[1..2], 16).ok()? * 17;
             let b = u8::from_str_radix(&hex_str[2..3], 16).ok()? * 17;
-            Color { r, g, b, a: 255 }
+            Color::new(r, g, b, 255)
         }
         6 => {
             let r = u8::from_str_radix(&hex_str[0..2], 16).ok()?;
             let g = u8::from_str_radix(&hex_str[2..4], 16).ok()?;
             let b = u8::from_str_radix(&hex_str[4..6], 16).ok()?;
-            Color { r, g, b, a: 255 }
+            Color::new(r, g, b, 255)
         }
         8 => {
             let r = u8::from_str_radix(&hex_str[0..2], 16).ok()?;
             let g = u8::from_str_radix(&hex_str[2..4], 16).ok()?;
             let b = u8::from_str_radix(&hex_str[4..6], 16).ok()?;
             let a = u8::from_str_radix(&hex_str[6..8], 16).ok()?;
-            Color { r, g, b, a }
+            Color::new(r, g, b, a)
         }
         _ => return None,
     };
@@ -419,108 +419,23 @@ fn parse_color(value: &str) -> Option<SpecifiedColor> {
         "transparent" => SpecifiedColor::Color(Color::TRANSPARENT),
         v if v.starts_with('#') => parse_hex_color(&v[1..]).map(SpecifiedColor::Color)?,
         v => SpecifiedColor::Color(match v {
-            "black" => Color {
-                r: 0,
-                g: 0,
-                b: 0,
-                a: 255,
-            },
-            "silver" => Color {
-                r: 192,
-                g: 192,
-                b: 192,
-                a: 255,
-            },
-            "gray" | "grey" => Color {
-                r: 128,
-                g: 128,
-                b: 128,
-                a: 255,
-            },
-            "white" => Color {
-                r: 255,
-                g: 255,
-                b: 255,
-                a: 255,
-            },
-            "maroon" => Color {
-                r: 128,
-                g: 0,
-                b: 0,
-                a: 255,
-            },
-            "red" => Color {
-                r: 255,
-                g: 0,
-                b: 0,
-                a: 255,
-            },
-            "purple" => Color {
-                r: 128,
-                g: 0,
-                b: 128,
-                a: 255,
-            },
-            "fuchsia" | "magenta" => Color {
-                r: 255,
-                g: 0,
-                b: 255,
-                a: 255,
-            },
-            "green" => Color {
-                r: 0,
-                g: 128,
-                b: 0,
-                a: 255,
-            },
-            "lime" => Color {
-                r: 0,
-                g: 255,
-                b: 0,
-                a: 255,
-            },
-            "olive" => Color {
-                r: 128,
-                g: 128,
-                b: 0,
-                a: 255,
-            },
-            "yellow" => Color {
-                r: 255,
-                g: 255,
-                b: 0,
-                a: 255,
-            },
-            "navy" => Color {
-                r: 0,
-                g: 0,
-                b: 128,
-                a: 255,
-            },
-            "blue" => Color {
-                r: 0,
-                g: 0,
-                b: 255,
-                a: 255,
-            },
-            "teal" => Color {
-                r: 0,
-                g: 128,
-                b: 128,
-                a: 255,
-            },
-            "aqua" | "cyan" => Color {
-                r: 0,
-                g: 255,
-                b: 255,
-                a: 255,
-            },
-            "orange" => Color {
-                r: 255,
-                g: 165,
-                b: 0,
-                a: 255,
-            }, // CSS 2.1 addition
+            "black" => Color::new(0, 0, 0, 255),
+            "silver" => Color::new(192, 192, 192, 255),
+            "gray" | "grey" => Color::new(128, 128, 128, 255),
+            "white" => Color::new(255, 255, 255, 255),
+            "maroon" => Color::new(128, 0, 0, 255),
+            "red" => Color::new(255, 0, 0, 255),
+            "purple" => Color::new(128, 0, 128, 255),
+            "fuchsia" | "magenta" => Color::new(255, 0, 255, 255),
+            "green" => Color::new(0, 128, 0, 255),
+            "lime" => Color::new(0, 255, 0, 255),
+            "olive" => Color::new(128, 128, 0, 255),
+            "yellow" => Color::new(255, 255, 0, 255),
+            "navy" => Color::new(0, 0, 128, 255),
+            "blue" => Color::new(0, 0, 255, 255),
+            "teal" => Color::new(0, 128, 128, 255),
+            "aqua" | "cyan" => Color::new(0, 255, 255, 255),
+            "orange" => Color::new(255, 165, 0, 255), // CSS 2.1 addition
             _ => return None,
         }),
     })
@@ -579,34 +494,19 @@ mod tests {
         // Hex Color
         assert_eq!(
             parse_color("#ff00ff"),
-            Some(SpecifiedColor::Color(Color {
-                r: 255,
-                g: 0,
-                b: 255,
-                a: 255
-            }))
+            Some(SpecifiedColor::Color(Color::new(255, 0, 255, 255)))
         );
 
         // Named Color
         assert_eq!(
             parse_color("white"),
-            Some(SpecifiedColor::Color(Color {
-                r: 255,
-                g: 255,
-                b: 255,
-                a: 255
-            }))
+            Some(SpecifiedColor::Color(Color::new(255, 255, 255, 255)))
         );
 
         // Transparent
         assert_eq!(
             parse_color("transparent"),
-            Some(SpecifiedColor::Color(Color {
-                r: 0,
-                g: 0,
-                b: 0,
-                a: 0
-            }))
+            Some(SpecifiedColor::Color(Color::new(0, 0, 0, 0)))
         );
 
         // Invalid Color
@@ -681,21 +581,11 @@ mod tests {
         // 3-digit and 8-digit hex colors
         assert_eq!(
             parse_color("#f0a"),
-            Some(SpecifiedColor::Color(Color {
-                r: 255,
-                g: 0,
-                b: 170,
-                a: 255,
-            }))
+            Some(SpecifiedColor::Color(Color::new(255, 0, 170, 255)))
         );
         assert_eq!(
             parse_color("#11223380"),
-            Some(SpecifiedColor::Color(Color {
-                r: 0x11,
-                g: 0x22,
-                b: 0x33,
-                a: 0x80,
-            }))
+            Some(SpecifiedColor::Color(Color::new(0x11, 0x22, 0x33, 0x80)))
         );
 
         // Case-insensitivity and invalid hex strings
@@ -705,12 +595,7 @@ mod tests {
         );
         assert_eq!(
             parse_color("ReD"),
-            Some(SpecifiedColor::Color(Color {
-                r: 255,
-                g: 0,
-                b: 0,
-                a: 255,
-            }))
+            Some(SpecifiedColor::Color(Color::new(255, 0, 0, 255)))
         );
         assert_eq!(parse_color("#12"), None);
         assert_eq!(parse_color("#12345"), None);
@@ -721,12 +606,7 @@ mod tests {
             Some(BorderSide {
                 width: 2.0,
                 style: BorderStyle::Solid,
-                color: SpecifiedColor::Color(Color {
-                    r: 0,
-                    g: 255,
-                    b: 0,
-                    a: 255,
-                }),
+                color: SpecifiedColor::Color(Color::new(0, 255, 0, 255)),
             })
         );
         assert_eq!(
@@ -734,12 +614,7 @@ mod tests {
             Some(BorderSide {
                 width: 4.0,
                 style: BorderStyle::Solid,
-                color: SpecifiedColor::Color(Color {
-                    r: 0,
-                    g: 0,
-                    b: 255,
-                    a: 255,
-                }),
+                color: SpecifiedColor::Color(Color::new(0, 0, 255, 255)),
             })
         );
         assert_eq!(

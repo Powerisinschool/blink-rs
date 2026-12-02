@@ -38,7 +38,11 @@ fn build_line_fragments<M: TextMeasurer + ?Sized>(
         // next_sibling link after it's already been set by a previous iteration
         for (x, item) in positioned_items.into_iter().rev() {
             match item.kind {
-                PreparedInlineItemKind::TextSegment { dom_node, text } => {
+                PreparedInlineItemKind::TextSegment {
+                    dom_node,
+                    text,
+                    style,
+                } => {
                     let text_rect = PhysicalRect::new(
                         PhysicalOffset::new(x, 0.0),
                         PhysicalSize::new(item.fit_width, item.height),
@@ -47,7 +51,7 @@ fn build_line_fragments<M: TextMeasurer + ?Sized>(
                     let fragment = LayoutFragment::new(
                         Some(dom_node),
                         text_rect,
-                        None,
+                        style,
                         FragmentKind::Text(text.clone()),
                     )
                     .with_next_sibling(next_child_id);

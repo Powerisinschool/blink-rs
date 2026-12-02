@@ -802,12 +802,7 @@ mod tests {
             BorderSide {
                 width: 6.0,
                 style: BorderStyle::Solid,
-                color: SpecifiedColor::Color(Color {
-                    r: 0,
-                    g: 255,
-                    b: 0,
-                    a: 255,
-                }),
+                color: SpecifiedColor::Color(Color::new(0, 255, 0, 255)),
             }
         );
         assert_eq!(
@@ -815,12 +810,7 @@ mod tests {
             BorderSide {
                 width: 4.0,
                 style: BorderStyle::None,
-                color: SpecifiedColor::Color(Color {
-                    r: 0,
-                    g: 0,
-                    b: 255,
-                    a: 255,
-                }),
+                color: SpecifiedColor::Color(Color::new(0, 0, 255, 255)),
             }
         );
         assert_eq!(
@@ -836,12 +826,7 @@ mod tests {
             BorderSide {
                 width: 10.0,
                 style: BorderStyle::Solid,
-                color: SpecifiedColor::Color(Color {
-                    r: 0,
-                    g: 0,
-                    b: 255,
-                    a: 255,
-                }),
+                color: SpecifiedColor::Color(Color::new(0, 0, 255, 255)),
             }
         );
 

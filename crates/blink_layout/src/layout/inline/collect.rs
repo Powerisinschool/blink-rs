@@ -58,7 +58,7 @@ pub enum PreparedInlineItemKind<T = LayoutFragment> {
     TextSegment {
         dom_node: DomNodeId,
         text: String,
-        // range: Range<usize>,
+        style: Option<ComputedStyleId>,
     },
     AtomicInline {
         fragment: T,
