@@ -1,7 +1,8 @@
 use blink_layout::geom::PhysicalOffset;
 use blink_layout::layout::{FragmentArena, FragmentKind, LayoutFragment};
-use blink_layout::style::{Color, StyleCache};
+use blink_layout::style::{BorderSide, Color, EdgeSizes, StyleCache};
 use blink_layout::walker::{FragmentWalker, Renderer};
+use std::fmt::Write;
 
 pub struct SvgRenderer<'a> {
     pub style_cache: &'a StyleCache,
@@ -31,6 +32,57 @@ impl<'a> SvgRenderer<'a> {
             font_family: font_family.to_string(),
             font_size,
             style_cache,
+        }
+    }
+
+    fn paint_borders(
+        &mut self,
+        origin: PhysicalOffset,
+        width: f32,
+        height: f32,
+        borders: EdgeSizes<BorderSide>,
+        current_color: Color,
+    ) {
+        if width <= 0.0 || height <= 0.0 {
+            return;
+        }
+
+        let x = origin.x;
+        let y = origin.y;
+        let widths = borders.widths();
+        let side_y = y + widths.top;
+        let side_height = height - widths.top - widths.bottom;
+
+        for (x, y, width, height, side) in [
+            (x, y, width, widths.top, borders.top),
+            (
+                x + width - widths.right,
+                side_y,
+                widths.right,
+                side_height,
+                borders.right,
+            ),
+            (
+                x,
+                y + height - widths.bottom,
+                width,
+                widths.bottom,
+                borders.bottom,
+            ),
+            (x, side_y, widths.left, side_height, borders.left),
+        ] {
+            if width <= 0.0 || height <= 0.0 {
+                continue;
+            }
+
+            let color = side.color.resolve(current_color);
+            let (r, g, b) = color.to_rgb();
+            let opacity = f32::from(color.alpha()) / 255.0;
+            write!(
+                self.svg_content,
+                "\n  <rect x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"{height}\" fill=\"rgb({r}, {g}, {b})\" fill-opacity=\"{opacity}\" />",
+            )
+                .expect("writing to a String cannot fail");
         }
     }
 
@@ -66,14 +118,9 @@ impl Renderer for SvgRenderer<'_> {
 
         match &fragment.kind {
             FragmentKind::Box => {
-                if width <= 0.0 || height <= 0.0 {
-                    return;
+                if let Some(style) = style {
+                    self.paint_borders(abs_origin, width, height, style.border, style.color);
                 }
-
-                self.svg_content.push_str(&format!(
-                    "\n  <rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"none\" stroke=\"rgb(30, 110, 210)\" stroke-width=\"1\" />",
-                    x, y, width, height
-                ));
             }
             FragmentKind::Line => {}
             FragmentKind::Text(text) => {
@@ -126,4 +173,48 @@ pub fn render_to_svg(
 }
 
 #[cfg(test)]
-mod tests {}
+mod tests {
+    use super::*;
+    use blink_layout::style::{BorderStyle, SpecifiedColor};
+
+    #[test]
+    fn paints_border_sides_with_resolved_color_and_opacity() {
+        let cache = StyleCache::default();
+        let mut renderer = SvgRenderer::new(30, 30, "sans-serif", 16.0, &cache);
+        let mut borders = EdgeSizes::all(BorderSide {
+            width: 2.0,
+            style: BorderStyle::Solid,
+            color: SpecifiedColor::CurrentColor,
+        });
+        borders.left.width = 3.0;
+        borders.left.color = SpecifiedColor::Color(Color::new(255, 0, 0, 128));
+        borders.right.style = BorderStyle::None;
+
+        renderer.paint_borders(
+            PhysicalOffset::new(4.0, 5.0),
+            20.0,
+            12.0,
+            borders,
+            Color::new(128, 0, 128, 255),
+        );
+
+        let svg = renderer.finish();
+        let rects: Vec<_> = svg
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("<rect"))
+            .collect();
+        let alpha = 128.0_f32 / 255.0;
+        let left = format!(
+            r#"<rect x="4" y="7" width="3" height="8" fill="rgb(255, 0, 0)" fill-opacity="{alpha}" />"#,
+        );
+        assert_eq!(
+            rects,
+            [
+                r#"<rect x="4" y="5" width="20" height="2" fill="rgb(128, 0, 128)" fill-opacity="1" />"#,
+                r#"<rect x="4" y="15" width="20" height="2" fill="rgb(128, 0, 128)" fill-opacity="1" />"#,
+                left.as_str(),
+            ],
+        );
+    }
+}
