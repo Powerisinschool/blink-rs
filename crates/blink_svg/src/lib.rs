@@ -35,6 +35,25 @@ impl<'a> SvgRenderer<'a> {
         }
     }
 
+    fn paint_text(&mut self, origin: PhysicalOffset, text: &str, color: Color) {
+        let escaped_text = text
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        let (r, g, b) = color.to_rgb();
+        let opacity = f32::from(color.alpha()) / 255.0;
+
+        write!(
+            self.svg_content,
+            "\n  <text x=\"{x}\" y=\"{y}\" font-family=\"{family}\" font-size=\"{size}px\" fill=\"rgb({r}, {g}, {b})\" fill-opacity=\"{opacity}\" dominant-baseline=\"hanging\">{escaped_text}</text>",
+            x = origin.x,
+            y = origin.y,
+            family = self.font_family,
+            size = self.font_size,
+        )
+            .expect("writing to a String cannot fail");
+    }
+
     fn paint_borders(
         &mut self,
         origin: PhysicalOffset,
@@ -110,8 +129,6 @@ impl Renderer for SvgRenderer<'_> {
         abs_origin: PhysicalOffset,
         _ctx: &Self::Context,
     ) {
-        let x = abs_origin.x;
-        let y = abs_origin.y;
         let width = fragment.width();
         let height = fragment.height();
         let style = fragment.style_id().and_then(|id| self.style_cache.get(id));
@@ -124,16 +141,8 @@ impl Renderer for SvgRenderer<'_> {
             }
             FragmentKind::Line => {}
             FragmentKind::Text(text) => {
-                let escaped_text = text
-                    .replace("&", "&amp;")
-                    .replace("<", "&lt;")
-                    .replace(">", "&gt;");
-                let (r, g, b) = style.map_or(Color::BLACK, |s| s.color).to_rgb();
-
-                self.svg_content.push_str(&format!(
-                    "\n  <text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}px\" fill=\"rgb({r}, {g}, {b})\" dominant-baseline=\"hanging\">{}</text>",
-                    x, y, self.font_family, self.font_size, escaped_text
-                ));
+                let color = style.map_or(Color::BLACK, |s| s.color);
+                self.paint_text(abs_origin, text, color);
             }
         }
     }
@@ -214,6 +223,41 @@ mod tests {
                 r#"<rect x="4" y="5" width="20" height="2" fill="rgb(128, 0, 128)" fill-opacity="1" />"#,
                 r#"<rect x="4" y="15" width="20" height="2" fill="rgb(128, 0, 128)" fill-opacity="1" />"#,
                 left.as_str(),
+            ],
+        );
+    }
+
+    #[test]
+    fn paints_text_with_resolved_color_opacity_and_escaping() {
+        let cache = StyleCache::default();
+        let mut renderer = SvgRenderer::new(100, 40, "sans-serif", 16.0, &cache);
+
+        renderer.paint_text(
+            PhysicalOffset::new(8.0, 4.0),
+            "a < b & c",
+            Color::new(255, 0, 0, 255),
+        );
+        renderer.paint_text(
+            PhysicalOffset::new(8.0, 20.0),
+            "half",
+            Color::new(0, 0, 128, 128),
+        );
+
+        let svg = renderer.finish();
+        let texts: Vec<_> = svg
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("<text"))
+            .collect();
+        let alpha = 128.0_f32 / 255.0;
+        let half = format!(
+            r#"<text x="8" y="20" font-family="sans-serif" font-size="16px" fill="rgb(0, 0, 128)" fill-opacity="{alpha}" dominant-baseline="hanging">half</text>"#,
+        );
+        assert_eq!(
+            texts,
+            [
+                r#"<text x="8" y="4" font-family="sans-serif" font-size="16px" fill="rgb(255, 0, 0)" fill-opacity="1" dominant-baseline="hanging">a &lt; b &amp; c</text>"#,
+                half.as_str(),
             ],
         );
     }
