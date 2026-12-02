@@ -105,6 +105,10 @@ impl Color {
     pub fn alpha(&self) -> u8 {
         self.a
     }
+
+    pub fn to_rgb(&self) -> (u8, u8, u8) {
+        (self.r, self.g, self.b)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

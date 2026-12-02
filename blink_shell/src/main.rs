@@ -88,6 +88,7 @@ fn main() {
 
     if let Ok(svg_output) = render_to_svg(
         &arena,
+        &style_cache,
         OUTPUT_WIDTH,
         OUTPUT_HEIGHT,
         "Kaushan Script",
