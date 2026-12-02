@@ -1,5 +1,5 @@
 use super::fragment::{FragmentArena, FragmentKind, LayoutFragment, LayoutFragmentId};
-use super::inline::layout_inline_run;
+use super::inline::{InlineRun, layout_inline_run};
 use super::space::ConstraintSpace;
 use super::text::TextMeasurer;
 use crate::geom::{PhysicalOffset, PhysicalRect, PhysicalSize};
@@ -136,7 +136,7 @@ impl<'a, M: TextMeasurer + ?Sized> LayoutContext<'a, M> {
         let mut current_y_cursor = 0.0;
         let mut max_line_width: f32 = 0.0;
         let mut child_fragments: Vec<LayoutFragment> = Vec::new();
-        let mut inline_run: Vec<DomNodeId> = Vec::new();
+        let mut inline_run = InlineRun::new(node_id);
 
         let mut current_dom_child = self.dom.get_first_child(node_id);
 
@@ -177,7 +177,6 @@ impl<'a, M: TextMeasurer + ?Sized> LayoutContext<'a, M> {
             } else {
                 if !inline_run.is_empty() {
                     let run_width = layout_inline_run(
-                        node_id,
                         &mut inline_run,
                         child_space.available_width(),
                         content_origin,
@@ -210,7 +209,6 @@ impl<'a, M: TextMeasurer + ?Sized> LayoutContext<'a, M> {
 
         if !inline_run.is_empty() {
             let run_width = layout_inline_run(
-                node_id,
                 &mut inline_run,
                 child_space.available_width(),
                 content_origin,

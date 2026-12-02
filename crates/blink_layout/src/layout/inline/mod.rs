@@ -11,6 +11,28 @@ mod collect;
 mod line_breaker;
 mod prepare;
 
+pub(super) struct InlineRun {
+    parent: DomNodeId,
+    nodes: Vec<DomNodeId>,
+}
+
+impl InlineRun {
+    pub(super) fn new(parent: DomNodeId) -> Self {
+        Self {
+            parent,
+            nodes: vec![],
+        }
+    }
+
+    pub(super) fn push(&mut self, node: DomNodeId) {
+        self.nodes.push(node);
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+}
+
 fn build_line_fragments<M: TextMeasurer + ?Sized>(
     lines: Vec<Line>,
     content_origin: PhysicalOffset,
@@ -94,8 +116,7 @@ fn build_line_fragments<M: TextMeasurer + ?Sized>(
 }
 
 pub(super) fn layout_inline_run<M: TextMeasurer + ?Sized>(
-    parent_id: DomNodeId,
-    inline_run: &mut Vec<DomNodeId>,
+    run: &mut InlineRun,
     max_width: f32,
     content_origin: PhysicalOffset,
     current_y_cursor: &mut f32,
@@ -103,7 +124,7 @@ pub(super) fn layout_inline_run<M: TextMeasurer + ?Sized>(
     arena: &mut FragmentArena,
     child_fragments: &mut Vec<LayoutFragment>,
 ) -> f32 {
-    let items = collect_inline_items(Some(parent_id), inline_run, ctx);
+    let items = collect_inline_items(Some(run.parent), &run.nodes, ctx);
     let prepared_items = prepare::prepare_inline_items(items, ctx, max_width, arena);
 
     let min_line_height = ctx.text_measurer.line_height();
@@ -117,7 +138,7 @@ pub(super) fn layout_inline_run<M: TextMeasurer + ?Sized>(
         arena,
         child_fragments,
     );
-    inline_run.clear();
+    run.nodes.clear();
 
     run_max_width
 }
