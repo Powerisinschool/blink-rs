@@ -177,6 +177,7 @@ impl<'a, M: TextMeasurer + ?Sized> LayoutContext<'a, M> {
             } else {
                 if !inline_run.is_empty() {
                     let run_width = layout_inline_run(
+                        node_id,
                         &mut inline_run,
                         child_space.available_width(),
                         content_origin,
@@ -209,6 +210,7 @@ impl<'a, M: TextMeasurer + ?Sized> LayoutContext<'a, M> {
 
         if !inline_run.is_empty() {
             let run_width = layout_inline_run(
+                node_id,
                 &mut inline_run,
                 child_space.available_width(),
                 content_origin,

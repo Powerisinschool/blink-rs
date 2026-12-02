@@ -1,5 +1,5 @@
 use crate::geom::{PhysicalOffset, PhysicalRect, PhysicalSize};
-use crate::layout::inline::collect::PreparedInlineItemKind;
+use crate::layout::inline::collect::{PreparedInlineItemKind, collect_inline_items};
 use crate::layout::inline::line_breaker::Line;
 use crate::layout::{
     FragmentArena, FragmentKind, LayoutContext, LayoutFragment, LayoutFragmentId, TextMeasurer,
@@ -90,6 +90,7 @@ fn build_line_fragments<M: TextMeasurer + ?Sized>(
 }
 
 pub(super) fn layout_inline_run<M: TextMeasurer + ?Sized>(
+    parent_id: DomNodeId,
     inline_run: &mut Vec<DomNodeId>,
     max_width: f32,
     content_origin: PhysicalOffset,
@@ -98,7 +99,7 @@ pub(super) fn layout_inline_run<M: TextMeasurer + ?Sized>(
     arena: &mut FragmentArena,
     child_fragments: &mut Vec<LayoutFragment>,
 ) -> f32 {
-    let items = collect::collect_inline_items(inline_run, ctx);
+    let items = collect_inline_items(Some(parent_id), inline_run, ctx);
     let prepared_items = prepare::prepare_inline_items(items, ctx, max_width, arena);
 
     let min_line_height = ctx.text_measurer.line_height();

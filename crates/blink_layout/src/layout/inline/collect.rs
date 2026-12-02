@@ -1,7 +1,7 @@
 use super::super::engine::LayoutContext;
 use super::super::fragment::LayoutFragment;
 use super::super::text::TextMeasurer;
-use crate::style::{DisplayInside, DisplayOutside};
+use crate::style::{ComputedStyleId, DisplayInside, DisplayOutside};
 use blink_dom::DomNodeId;
 
 #[derive(Debug, PartialEq, Clone)]
@@ -15,6 +15,7 @@ pub enum InlineItemKind {
 pub struct InlineItem {
     pub dom_node: DomNodeId,
     pub kind: InlineItemKind,
+    pub style: Option<ComputedStyleId>,
 }
 
 impl InlineItem {
@@ -79,14 +80,23 @@ impl<T> PreparedInlineItem<T> {
 }
 
 pub fn collect_inline_items<M: TextMeasurer + ?Sized>(
+    parent_id: Option<DomNodeId>,
     run: &[DomNodeId],
     ctx: &mut LayoutContext<M>,
 ) -> Vec<InlineItem> {
     let mut items = Vec::new();
     let mut last_was_space = true;
 
+    let parent_style_id = parent_id.and_then(|id| ctx.style_cache.id_for_node(id));
+
     for &node_id in run {
-        collect_recursive(node_id, ctx, &mut items, &mut last_was_space);
+        collect_recursive(
+            node_id,
+            ctx,
+            parent_style_id,
+            &mut items,
+            &mut last_was_space,
+        );
     }
 
     strip_trailing_space(&mut items);
@@ -96,6 +106,7 @@ pub fn collect_inline_items<M: TextMeasurer + ?Sized>(
 pub fn collect_recursive<M: TextMeasurer + ?Sized>(
     node_id: DomNodeId,
     ctx: &mut LayoutContext<M>,
+    active_style: Option<ComputedStyleId>,
     items: &mut Vec<InlineItem>,
     last_was_space: &mut bool,
 ) {
@@ -106,12 +117,12 @@ pub fn collect_recursive<M: TextMeasurer + ?Sized>(
 
     if node.is_text() {
         if let Some(text) = ctx.dom.get_text(node_id) {
-            process_text(&text, node_id, items, last_was_space);
+            process_text(&text, node_id, active_style, items, last_was_space);
         }
         return; // Text nodes are leaf nodes, so we can return early
     }
 
-    let Some(style) = ctx.style_cache.get_for_node(node_id) else {
+    let Some((style_id, style)) = ctx.style_cache.get_entry_for_node(node_id) else {
         return;
     };
 
@@ -124,6 +135,7 @@ pub fn collect_recursive<M: TextMeasurer + ?Sized>(
         items.push(InlineItem {
             dom_node: node_id,
             kind: InlineItemKind::ForcedBreak,
+            style: None,
         });
         *last_was_space = true; // A line break is treated as a space for the next text node
         return;
@@ -133,7 +145,7 @@ pub fn collect_recursive<M: TextMeasurer + ?Sized>(
         (Some(DisplayOutside::Inline), Some(DisplayInside::Flow)) => {
             let mut current = ctx.dom.get_first_child(node_id);
             while let Some(child_id) = current {
-                collect_recursive(child_id, ctx, items, last_was_space);
+                collect_recursive(child_id, ctx, Some(style_id), items, last_was_space);
                 current = ctx.dom.get_next_sibling(child_id);
             }
         }
@@ -141,6 +153,7 @@ pub fn collect_recursive<M: TextMeasurer + ?Sized>(
             items.push(InlineItem {
                 dom_node: node_id,
                 kind: InlineItemKind::AtomicInline,
+                style: None,
             });
             *last_was_space = false;
         }
@@ -148,6 +161,7 @@ pub fn collect_recursive<M: TextMeasurer + ?Sized>(
             items.push(InlineItem {
                 dom_node: node_id,
                 kind: InlineItemKind::AtomicInline,
+                style: None,
             });
             *last_was_space = false;
         }
@@ -157,6 +171,7 @@ pub fn collect_recursive<M: TextMeasurer + ?Sized>(
 pub fn process_text(
     text: &str,
     dom_node: DomNodeId,
+    active_style: Option<ComputedStyleId>,
     items: &mut Vec<InlineItem>,
     last_was_space: &mut bool,
 ) {
@@ -178,6 +193,7 @@ pub fn process_text(
         items.push(InlineItem {
             dom_node,
             kind: InlineItemKind::Text(collapsed),
+            style: active_style,
         })
     }
 }
@@ -249,7 +265,7 @@ mod tests {
             text_measurer: &FixedWidth {},
         };
 
-        let items = collect_inline_items(&[text_id], &mut ctx);
+        let items = collect_inline_items(None, &[text_id], &mut ctx);
 
         // Leading and trailing space dropped, internal whitespace flattened
         assert_eq!(get_text_strings(&items), vec!["Hello world"]);
@@ -271,10 +287,33 @@ mod tests {
             text_measurer: &FixedWidth {},
         };
 
-        let items = collect_inline_items(&[t1, t2], &mut ctx);
+        let items = collect_inline_items(None, &[t1, t2], &mut ctx);
 
         // State machine keeps `last_was_space=true` across node boundaries
         assert_eq!(get_text_strings(&items), vec!["Hello ", "world"]);
+    }
+
+    #[test]
+    fn test_top_level_text_uses_run_parent_style() {
+        let mut dom = Dom::new();
+        let div = dom.add_element(get_tag_index("div"), None);
+        let t1 = dom.add_text("Hello");
+        dom.set_parent(t1, div).unwrap();
+        dom.set_first_child(div, Some(t1)).unwrap();
+
+        let stylesheet = CSSStyleSheet::new();
+        let ctx = make_test_ctx(&dom, &stylesheet);
+        let style_cache = ctx.compute_styles(div, None);
+        let mut ctx = LayoutContext {
+            dom: &dom,
+            style_cache: &style_cache,
+            text_measurer: &FixedWidth {},
+        };
+
+        let items = collect_inline_items(Some(div), &[t1], &mut ctx);
+
+        assert!(style_cache.id_for_node(div).is_some());
+        assert_eq!(items[0].style, style_cache.id_for_node(div));
     }
 
     #[test]
@@ -307,13 +346,19 @@ mod tests {
             text_measurer: &FixedWidth {},
         };
 
-        let items = collect_inline_items(&[parent], &mut ctx);
+        let items = collect_inline_items(None, &[parent], &mut ctx);
 
-        println!("Items: {:?}", items);
-        println!("Text Strings: {:?}", get_text_strings(&items));
+        let p = style_cache.id_for_node(parent);
+        let s = style_cache.id_for_node(span);
+
+        let styles: Vec<_> = items.iter().map(|i| i.style).collect();
+
+        assert!(p.is_some() && s.is_some() && p != s);
 
         // "Hello " -> "big " -> "world"
         assert_eq!(get_text_strings(&items), vec!["Hello ", "big ", "world"]);
+        // "Hello " -> parent -> "big " -> span -> "world" -> parent
+        assert_eq!(styles, vec![p, s, p]);
     }
 
     #[test]
@@ -355,7 +400,7 @@ mod tests {
             text_measurer: &FixedWidth {},
         };
 
-        let items = collect_inline_items(&[t1, br, t2], &mut ctx);
+        let items = collect_inline_items(None, &[t1, br, t2], &mut ctx);
 
         // `<br>` strips the trailing space from t1, and makes `last_was_space=true` for t2
         assert_eq!(get_text_strings(&items), vec!["Hello", "<br>", "world"]);
@@ -376,7 +421,7 @@ mod tests {
             text_measurer: &FixedWidth {},
         };
 
-        let items = collect_inline_items(&[t1], &mut ctx);
+        let items = collect_inline_items(None, &[t1], &mut ctx);
 
         // Fully empty sequences yield no fragments, preventing blank ghost lines
         assert!(items.is_empty());
