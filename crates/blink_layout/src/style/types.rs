@@ -361,6 +361,18 @@ mod tests {
     }
 
     #[test]
+    fn test_default_typography() {
+        let font = ComputedStyle::default().font;
+        assert_eq!(font, FontStyle::default());
+        assert_eq!(font.size, 16.0);
+        assert_eq!(font.line_height, LineHeight::Normal);
+        assert!(
+            font.families
+                .contains(&FontFamily::Generic(GenericFontFamily::SansSerif))
+        );
+    }
+
+    #[test]
     fn test_specified_color_resolve() {
         let red = Color::new(255, 0, 0, 255);
         let navy = Color::new(0, 0, 128, 255);
