@@ -2,7 +2,7 @@ use crate::layout::engine::LayoutContext;
 use crate::layout::fragment::FragmentArena;
 use crate::layout::inline::atomic::layout_atomic_inline;
 use crate::layout::inline::collect::{InlineItem, PreparedInlineItem, PreparedInlineItemKind};
-use crate::layout::text::TextMeasurer;
+use crate::layout::text::{FontID, FontInstance, TextMeasurer};
 
 pub(crate) fn prepare_inline_items<T: TextMeasurer + ?Sized>(
     items: Vec<InlineItem>,
@@ -11,16 +11,22 @@ pub(crate) fn prepare_inline_items<T: TextMeasurer + ?Sized>(
     arena: &mut FragmentArena,
 ) -> Vec<PreparedInlineItem> {
     let mut prepared_items: Vec<PreparedInlineItem> = Vec::new();
-    let space_width = ctx.text_measurer.measure(" ");
 
     for item in items {
         if let Some(text) = item.get_text() {
+            let style = item.style.and_then(|s| ctx.style_cache.get(s));
+            let font_style = style.map(|s| s.font.clone()).unwrap_or_default();
+            let font_instance = FontInstance {
+                id: FontID(0), // Placeholder, should be replaced with actual font ID
+                size: font_style.size,
+            };
             let mut current_text = String::new();
+            let space_width = ctx.text_measurer.measure(" ", font_instance);
 
             for c in text.chars() {
                 match c {
                     ' ' => {
-                        let fit_width = ctx.text_measurer.measure(&current_text);
+                        let fit_width = ctx.text_measurer.measure(&current_text, font_instance);
                         if current_text.is_empty() {
                             if let Some(last) = prepared_items.last_mut()
                                 && !last.is_forced_break()
@@ -38,7 +44,10 @@ pub(crate) fn prepare_inline_items<T: TextMeasurer + ?Sized>(
                                 },
                                 width: fit_width + space_width,
                                 fit_width,
-                                height: ctx.text_measurer.line_height(),
+                                height: ctx
+                                    .text_measurer
+                                    .metrics(font_instance)
+                                    .natural_line_height(),
                             });
                             current_text.clear();
                         }
@@ -47,7 +56,7 @@ pub(crate) fn prepare_inline_items<T: TextMeasurer + ?Sized>(
                 }
             }
             if !current_text.is_empty() {
-                let width = ctx.text_measurer.measure(&current_text);
+                let width = ctx.text_measurer.measure(&current_text, font_instance);
                 prepared_items.push(PreparedInlineItem {
                     kind: PreparedInlineItemKind::TextSegment {
                         dom_node: item.dom_node,
@@ -56,7 +65,10 @@ pub(crate) fn prepare_inline_items<T: TextMeasurer + ?Sized>(
                     },
                     width,
                     fit_width: width,
-                    height: ctx.text_measurer.line_height(),
+                    height: ctx
+                        .text_measurer
+                        .metrics(font_instance)
+                        .natural_line_height(),
                 });
             }
         } else if item.is_forced_break() {

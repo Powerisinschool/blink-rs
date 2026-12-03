@@ -1,3 +1,5 @@
+use crate::layout::text::FontMetrics;
+
 // https://drafts.csswg.org/css-display/#the-display-properties
 // https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/display
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,6 +213,55 @@ impl EdgeSizes<BorderSide> {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct FontStyle {
+    pub size: f32,
+    pub line_height: LineHeight,
+    pub families: Vec<FontFamily>,
+}
+
+impl Default for FontStyle {
+    fn default() -> Self {
+        Self {
+            size: 16.0,
+            line_height: LineHeight::Normal,
+            families: vec![FontFamily::Generic(GenericFontFamily::SansSerif)],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LineHeight {
+    Normal,
+    Number(f32),
+    Length(f32),
+}
+
+impl LineHeight {
+    pub fn resolve(self, font_size: f32, metrics: FontMetrics) -> f32 {
+        match self {
+            LineHeight::Normal => metrics.natural_line_height(),
+            LineHeight::Number(n) => n * font_size,
+            LineHeight::Length(l) => l,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum FontFamily {
+    Named(String),
+    Generic(GenericFontFamily),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GenericFontFamily {
+    Serif,
+    SansSerif,
+    Monospace,
+    Cursive,
+    Fantasy,
+}
+
 #[derive(Debug, Clone)]
 pub struct ComputedStyle {
     // Structural properties
@@ -222,6 +273,7 @@ pub struct ComputedStyle {
     // Visual properties
     pub color: Color,
     pub border: EdgeSizes<BorderSide>,
+    pub font: FontStyle,
 }
 
 impl Default for ComputedStyle {
@@ -234,6 +286,7 @@ impl Default for ComputedStyle {
             padding: EdgeSizes::default(),
             color: Color::BLACK,
             border: EdgeSizes::default(),
+            font: FontStyle::default(),
         }
     }
 }
