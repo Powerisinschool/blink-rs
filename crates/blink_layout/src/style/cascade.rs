@@ -115,9 +115,14 @@ fn parse_font_size(value: &str) -> Option<f32> {
     if let Some(value) = value.strip_suffix("px")
         && !value.ends_with(" ")
     {
-        value.parse::<f32>().ok().filter(|v| *v >= 0.0) // reject negative values
-    } else if value.eq("0") {
-        Some(0.0)
+        value
+            .parse::<f32>()
+            .ok()
+            .filter(|v| *v >= 0.0 && v.is_finite()) // reject negative values
+    } else if let Ok(value) = value.parse::<f32>()
+        && value == 0.0
+    {
+        Some(value)
     } else {
         None
     }
@@ -505,13 +510,19 @@ mod tests {
 
         assert_eq!(parse_font_size("0px"), Some(0.0));
         assert_eq!(parse_font_size("0"), Some(0.0));
+        assert_eq!(parse_font_size("0.0"), Some(0.0));
+        assert_eq!(parse_font_size("-0"), Some(0.0));
+        assert_eq!(parse_font_size("+0"), Some(0.0));
         assert_eq!(parse_font_size("24PX"), Some(24.0));
 
         // Unhandled units and keywords should safely fall back to None (auto)
         assert_eq!(parse_font_size("-10px"), None);
         assert_eq!(parse_font_size("24"), None);
         assert_eq!(parse_font_size("NaN"), None);
+        assert_eq!(parse_font_size("NaNpx"), None);
         assert_eq!(parse_font_size("inf"), None);
+        assert_eq!(parse_font_size("infpx"), None);
+        assert_eq!(parse_font_size("1e40px"), None);
         assert_eq!(parse_font_size("24 px"), None);
         assert_eq!(parse_font_size("invalid"), None);
     }

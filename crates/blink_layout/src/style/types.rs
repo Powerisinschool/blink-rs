@@ -366,9 +366,9 @@ mod tests {
         assert_eq!(font, FontStyle::default());
         assert_eq!(font.size, 16.0);
         assert_eq!(font.line_height, LineHeight::Normal);
-        assert!(
-            font.families
-                .contains(&FontFamily::Generic(GenericFontFamily::SansSerif))
+        assert_eq!(
+            font.families.first(),
+            Some(&FontFamily::Generic(GenericFontFamily::SansSerif))
         );
     }
 
