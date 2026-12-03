@@ -88,6 +88,11 @@ pub(super) fn cascade_properties(
                         style.color = c.resolve(parent_color);
                     }
                 }
+                "font-size" => {
+                    if let Some(size) = parse_font_size(value) {
+                        style.font.size = size;
+                    }
+                }
                 name if name.starts_with("margin") => {
                     apply_edge_declaration(name, "margin", value, true, &mut style.margin);
                 }
@@ -103,6 +108,19 @@ pub(super) fn cascade_properties(
     }
 
     style
+}
+
+fn parse_font_size(value: &str) -> Option<f32> {
+    let value = value.trim().to_ascii_lowercase();
+    if let Some(value) = value.strip_suffix("px")
+        && !value.ends_with(" ")
+    {
+        value.parse::<f32>().ok().filter(|v| *v >= 0.0) // reject negative values
+    } else if value.eq("0") {
+        Some(0.0)
+    } else {
+        None
+    }
 }
 
 fn is_inherited(name: &str) -> bool {
@@ -478,6 +496,24 @@ mod tests {
         assert_eq!(parse_px_value("auto"), None);
         assert_eq!(parse_px_value("100vw"), None);
         assert_eq!(parse_px_value("inherit"), None);
+    }
+
+    #[test]
+    fn test_parse_font_size_value_edge_cases() {
+        assert_eq!(parse_font_size("24px"), Some(24.0));
+        assert_eq!(parse_font_size("12.5px"), Some(12.5));
+
+        assert_eq!(parse_font_size("0px"), Some(0.0));
+        assert_eq!(parse_font_size("0"), Some(0.0));
+        assert_eq!(parse_font_size("24PX"), Some(24.0));
+
+        // Unhandled units and keywords should safely fall back to None (auto)
+        assert_eq!(parse_font_size("-10px"), None);
+        assert_eq!(parse_font_size("24"), None);
+        assert_eq!(parse_font_size("NaN"), None);
+        assert_eq!(parse_font_size("inf"), None);
+        assert_eq!(parse_font_size("24 px"), None);
+        assert_eq!(parse_font_size("invalid"), None);
     }
 
     #[test]

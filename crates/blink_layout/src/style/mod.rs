@@ -135,6 +135,25 @@ mod tests {
     }
 
     #[test]
+    fn computes_absolute_font_size() {
+        let mut dom = Dom::new();
+
+        dom.ensure_tag_registered(DIV_TAG_INDEX);
+
+        let div_attrs = vec![make_attr("id", "main")].into_boxed_slice();
+        let div_node = dom.add_element(DIV_TAG_INDEX, Some(div_attrs));
+
+        let mut stylesheet = CSSStyleSheet::new();
+        parse_css_into_stylesheet("div { font-size: 24px; }", &mut stylesheet);
+
+        let ctx = make_test_ctx(&dom, &stylesheet);
+        let style_cache = ctx.compute_styles(div_node, None);
+
+        let computed_style = style_cache.get_for_node(div_node).unwrap();
+        assert_eq!(computed_style.font.size, 24.0);
+    }
+
+    #[test]
     fn computes_styles_for_descendants() {
         let mut dom = Dom::new();
 
