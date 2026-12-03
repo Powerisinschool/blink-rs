@@ -15,10 +15,10 @@ pub(crate) fn prepare_inline_items<T: TextMeasurer + ?Sized>(
     for item in items {
         if let Some(text) = item.get_text() {
             let style = item.style.and_then(|s| ctx.style_cache.get(s));
-            let font_style = style.map(|s| s.font.clone()).unwrap_or_default();
+            let font_size = style.map_or(16.0, |s| s.font.size);
             let font_instance = FontInstance {
                 id: FontID(0), // Placeholder, should be replaced with actual font ID
-                size: font_style.size,
+                size: font_size,
             };
             let mut current_text = String::new();
             let space_width = ctx.text_measurer.measure(" ", font_instance);
