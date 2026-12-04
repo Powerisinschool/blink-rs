@@ -1,5 +1,5 @@
 use super::types::{
-    BorderSide, BorderStyle, Color, ComputedStyle, Display, EdgeSizes, SpecifiedColor,
+    BorderSide, BorderStyle, Color, ComputedStyle, Display, EdgeSizes, FontStyle, SpecifiedColor,
 };
 use crate::style::context::StyleContext;
 use crate::style::custom_properties::resolve_var_parts;
@@ -16,10 +16,14 @@ pub(super) fn cascade_properties(
     let matched_rules = &*matched_rules; // Freeze the matched_rules slice to prevent further modifications
 
     let default_style = ComputedStyle::new(display, None, None);
-    let parent_color = parent_style.map_or(Color::BLACK, |p| p.color);
+    let (parent_color, parent_font) = parent_style
+        .map_or((Color::BLACK, FontStyle::default()), |p| {
+            (p.color, p.font.clone())
+        });
 
     let mut style = default_style.clone();
     style.color = parent_color;
+    style.font = parent_font;
 
     for rule in matched_rules {
         let Some(props) = rule.properties(ctx.stylesheet) else {

@@ -271,6 +271,118 @@ mod tests {
     }
 
     #[test]
+    fn inherits_font_size_by_default() {
+        let mut dom = Dom::new();
+
+        let root = dom.add_element(0, None);
+        let parent_attrs = vec![make_attr("id", "parent")].into_boxed_slice();
+        let parent = dom.add_element(get_tag_index("div"), Some(parent_attrs));
+        let child = dom.add_element(get_tag_index("span"), None);
+
+        dom.set_parent(child, parent).expect("Failed to set parent");
+        dom.set_first_child(parent, Some(child))
+            .expect("Failed to set first child");
+        dom.set_parent(parent, root).expect("Failed to set parent");
+        dom.set_first_child(root, Some(parent))
+            .expect("Failed to set first child");
+
+        let mut stylesheet = CSSStyleSheet::new();
+        parse_css_into_stylesheet("div#parent { font-size: 32px; }", &mut stylesheet);
+
+        let ctx = make_test_ctx(&dom, &stylesheet);
+        let style_cache = ctx.compute_styles(root, None);
+
+        let expected_font_size = 32.0;
+
+        assert_eq!(
+            style_cache.get_for_node(parent).unwrap().font.size,
+            expected_font_size
+        );
+        assert_eq!(
+            style_cache.get_for_node(child).unwrap().font.size,
+            expected_font_size
+        );
+    }
+
+    #[test]
+    fn font_size_declaration_overrides_parent() {
+        let mut dom = Dom::new();
+
+        let root = dom.add_element(0, None);
+        let parent = dom.add_element(get_tag_index("div"), None);
+        let child = dom.add_element(get_tag_index("span"), None);
+
+        dom.set_parent(child, parent).expect("Failed to set parent");
+        dom.set_first_child(parent, Some(child))
+            .expect("Failed to set first child");
+        dom.set_parent(parent, root).expect("Failed to set parent");
+        dom.set_first_child(root, Some(parent))
+            .expect("Failed to set first child");
+
+        let mut stylesheet = CSSStyleSheet::new();
+        parse_css_into_stylesheet(
+            r#"
+            div {
+              font-size: 32px;
+            }
+
+            span {
+              font-size: 20px;
+            }"#,
+            &mut stylesheet,
+        );
+
+        let ctx = make_test_ctx(&dom, &stylesheet);
+        let style_cache = ctx.compute_styles(root, None);
+
+        assert_eq!(style_cache.get_for_node(parent).unwrap().font.size, 32.0);
+        assert_eq!(style_cache.get_for_node(child).unwrap().font.size, 20.0);
+    }
+
+    #[test]
+    fn font_size_invalid_declaration_retains_inheritance() {
+        let mut dom = Dom::new();
+
+        let root = dom.add_element(0, None);
+        let parent = dom.add_element(get_tag_index("div"), None);
+        let child = dom.add_element(get_tag_index("span"), None);
+
+        dom.set_parent(child, parent).expect("Failed to set parent");
+        dom.set_first_child(parent, Some(child))
+            .expect("Failed to set first child");
+        dom.set_parent(parent, root).expect("Failed to set parent");
+        dom.set_first_child(root, Some(parent))
+            .expect("Failed to set first child");
+
+        let mut stylesheet = CSSStyleSheet::new();
+        parse_css_into_stylesheet(
+            r#"
+            div {
+              font-size: 32px;
+            }
+
+            span {
+              font-size: -20px;
+            }"#,
+            &mut stylesheet,
+        );
+
+        let ctx = make_test_ctx(&dom, &stylesheet);
+        let style_cache = ctx.compute_styles(root, None);
+
+        let expected_font_size = 32.0;
+
+        assert_eq!(
+            style_cache.get_for_node(parent).unwrap().font.size,
+            expected_font_size
+        );
+        assert_eq!(
+            style_cache.get_for_node(child).unwrap().font.size,
+            expected_font_size
+        );
+    }
+
+    #[test]
     fn inherits_custom_properties() {
         let mut dom = Dom::new();
 
