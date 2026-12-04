@@ -1,5 +1,5 @@
 use super::types::{
-    BorderSide, BorderStyle, Color, ComputedStyle, Display, EdgeSizes, SpecifiedColor,
+    BorderSide, BorderStyle, Color, ComputedStyle, Display, EdgeSizes, FontStyle, SpecifiedColor,
 };
 use crate::style::context::StyleContext;
 use crate::style::custom_properties::resolve_var_parts;
@@ -16,10 +16,14 @@ pub(super) fn cascade_properties(
     let matched_rules = &*matched_rules; // Freeze the matched_rules slice to prevent further modifications
 
     let default_style = ComputedStyle::new(display, None, None);
-    let parent_color = parent_style.map_or(Color::BLACK, |p| p.color);
+    let (parent_color, parent_font) = parent_style.map_or_else(
+        || (Color::BLACK, FontStyle::default()),
+        |p| (p.color, p.font.clone()),
+    );
 
     let mut style = default_style.clone();
     style.color = parent_color;
+    style.font = parent_font;
 
     for rule in matched_rules {
         let Some(props) = rule.properties(ctx.stylesheet) else {
@@ -38,27 +42,14 @@ pub(super) fn cascade_properties(
                 continue; // Skip if the value cannot be resolved
             };
 
-            match value.trim().to_ascii_lowercase().as_str() {
-                "inherit" => {
-                    inherit_property(&mut style, parent_style, &default_style, name);
-                    continue; // Skip further processing for inherited properties
-                }
-                "unset" => {
-                    if name == "all" {
-                        style = default_style.clone();
-                        inherit_property(&mut style, parent_style, &default_style, "color");
-                    } else if is_inherited(name) {
-                        inherit_property(&mut style, parent_style, &default_style, name);
-                    } else {
-                        inherit_property(&mut style, None, &default_style, name);
-                    }
-                    continue; // Skip further processing for unset properties
-                }
-                "initial" => {
-                    inherit_property(&mut style, None, &default_style, name);
-                    continue; // Skip further processing for initial properties
-                }
-                _ => {}
+            if apply_css_wide_keyword(
+                &mut style,
+                parent_style,
+                &default_style,
+                name,
+                value.to_ascii_lowercase().trim(),
+            ) {
+                continue; // Skip further processing if the helper handled the property
             }
 
             let value = value.as_str();
@@ -88,6 +79,11 @@ pub(super) fn cascade_properties(
                         style.color = c.resolve(parent_color);
                     }
                 }
+                "font-size" => {
+                    if let Some(size) = parse_font_size(value) {
+                        style.font.size = size;
+                    }
+                }
                 name if name.starts_with("margin") => {
                     apply_edge_declaration(name, "margin", value, true, &mut style.margin);
                 }
@@ -105,8 +101,61 @@ pub(super) fn cascade_properties(
     style
 }
 
+fn parse_font_size(value: &str) -> Option<f32> {
+    let value = value.trim().to_ascii_lowercase();
+    if let Some(value) = value.strip_suffix("px")
+        && !value.ends_with(" ")
+    {
+        value
+            .parse::<f32>()
+            .ok()
+            .filter(|v| *v >= 0.0 && v.is_finite()) // reject negative values
+    } else if let Ok(value) = value.parse::<f32>()
+        && value == 0.0
+    {
+        Some(value)
+    } else {
+        None
+    }
+}
+
 fn is_inherited(name: &str) -> bool {
-    matches!(name, "color")
+    matches!(name, "color" | "font-size")
+}
+
+fn apply_css_wide_keyword(
+    style: &mut ComputedStyle,
+    parent_style: Option<&ComputedStyle>,
+    default_style: &ComputedStyle,
+    name: &str,
+    value: &str,
+) -> bool {
+    macro_rules! inherit_properties {
+        ($($prop_name:literal),+) => {
+            $(
+                inherit_property(style, parent_style, default_style, $prop_name);
+            )+
+        };
+    }
+
+    match (name, value) {
+        ("all", "unset") => {
+            *style = default_style.clone();
+            inherit_properties!("color", "font-size");
+        }
+        (name, "inherit") => {
+            inherit_property(style, parent_style, default_style, name);
+        }
+        (name, "unset") if is_inherited(name) => {
+            inherit_property(style, parent_style, default_style, name);
+        }
+        (name, "initial" | "unset") => {
+            inherit_property(style, None, default_style, name);
+        }
+        _ => return false,
+    }
+
+    true
 }
 
 fn inherit_property(
@@ -181,6 +230,7 @@ fn inherit_property(
         "width" => copy_field!(width),
         "height" => copy_field!(height),
         "color" => copy_field!(color),
+        "font-size" => copy_field!(font.size),
         _ if name.starts_with("margin") => {
             match_edges!("margin", margin);
         }
@@ -478,6 +528,30 @@ mod tests {
         assert_eq!(parse_px_value("auto"), None);
         assert_eq!(parse_px_value("100vw"), None);
         assert_eq!(parse_px_value("inherit"), None);
+    }
+
+    #[test]
+    fn test_parse_font_size_value_edge_cases() {
+        assert_eq!(parse_font_size("24px"), Some(24.0));
+        assert_eq!(parse_font_size("12.5px"), Some(12.5));
+
+        assert_eq!(parse_font_size("0px"), Some(0.0));
+        assert_eq!(parse_font_size("0"), Some(0.0));
+        assert_eq!(parse_font_size("0.0"), Some(0.0));
+        assert_eq!(parse_font_size("-0"), Some(0.0));
+        assert_eq!(parse_font_size("+0"), Some(0.0));
+        assert_eq!(parse_font_size("24PX"), Some(24.0));
+
+        // Unhandled units and keywords should safely fall back to None (auto)
+        assert_eq!(parse_font_size("-10px"), None);
+        assert_eq!(parse_font_size("24"), None);
+        assert_eq!(parse_font_size("NaN"), None);
+        assert_eq!(parse_font_size("NaNpx"), None);
+        assert_eq!(parse_font_size("inf"), None);
+        assert_eq!(parse_font_size("infpx"), None);
+        assert_eq!(parse_font_size("1e40px"), None);
+        assert_eq!(parse_font_size("24 px"), None);
+        assert_eq!(parse_font_size("invalid"), None);
     }
 
     #[test]

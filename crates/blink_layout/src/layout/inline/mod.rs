@@ -1,6 +1,7 @@
 use crate::geom::{PhysicalOffset, PhysicalRect, PhysicalSize};
 use crate::layout::inline::collect::{PreparedInlineItemKind, collect_inline_items};
 use crate::layout::inline::line_breaker::Line;
+use crate::layout::text::{FontID, FontInstance};
 use crate::layout::{
     FragmentArena, FragmentKind, LayoutContext, LayoutFragment, LayoutFragmentId, TextMeasurer,
 };
@@ -127,7 +128,15 @@ pub(super) fn layout_inline_run<M: TextMeasurer + ?Sized>(
     let items = collect_inline_items(Some(run.parent), &run.nodes, ctx);
     let prepared_items = prepare::prepare_inline_items(items, ctx, max_width, arena);
 
-    let min_line_height = ctx.text_measurer.line_height();
+    let font_instance = FontInstance {
+        id: FontID(0), // Placeholder, should be replaced with actual font ID
+        size: 16.0,
+    };
+
+    let min_line_height = ctx
+        .text_measurer
+        .metrics(font_instance)
+        .natural_line_height();
     let lines = line_breaker::break_lines(prepared_items, max_width, min_line_height);
 
     let run_max_width = build_line_fragments(
