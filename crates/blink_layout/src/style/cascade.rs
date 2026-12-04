@@ -42,27 +42,14 @@ pub(super) fn cascade_properties(
                 continue; // Skip if the value cannot be resolved
             };
 
-            match value.trim().to_ascii_lowercase().as_str() {
-                "inherit" => {
-                    inherit_property(&mut style, parent_style, &default_style, name);
-                    continue; // Skip further processing for inherited properties
-                }
-                "unset" => {
-                    if name == "all" {
-                        style = default_style.clone();
-                        inherit_property(&mut style, parent_style, &default_style, "color");
-                    } else if is_inherited(name) {
-                        inherit_property(&mut style, parent_style, &default_style, name);
-                    } else {
-                        inherit_property(&mut style, None, &default_style, name);
-                    }
-                    continue; // Skip further processing for unset properties
-                }
-                "initial" => {
-                    inherit_property(&mut style, None, &default_style, name);
-                    continue; // Skip further processing for initial properties
-                }
-                _ => {}
+            if apply_css_wide_keyword(
+                &mut style,
+                parent_style,
+                &default_style,
+                name,
+                value.to_ascii_lowercase().trim(),
+            ) {
+                continue; // Skip further processing if the helper handled the property
             }
 
             let value = value.as_str();
@@ -133,7 +120,44 @@ fn parse_font_size(value: &str) -> Option<f32> {
 }
 
 fn is_inherited(name: &str) -> bool {
-    matches!(name, "color")
+    matches!(name, "color" | "font-size")
+}
+
+fn apply_css_wide_keyword(
+    style: &mut ComputedStyle,
+    parent_style: Option<&ComputedStyle>,
+    default_style: &ComputedStyle,
+    name: &str,
+    value: &str,
+) -> bool {
+    macro_rules! inherit_properties {
+        ($($prop_name:literal),+) => {
+            $(
+                inherit_property(style, parent_style, default_style, $prop_name);
+            )+
+        };
+        ($parent_style:ident, $prop_name:ident) => {
+            inherit_property(style, $parent_style, default_style, $prop_name);
+        };
+    }
+
+    match (name, value) {
+        ("all", "unset") => {
+            inherit_properties!("color", "font-size");
+        }
+        (name, "inherit") => {
+            inherit_properties!(parent_style, name);
+        }
+        (name, "unset") if is_inherited(name) => {
+            inherit_properties!(parent_style, name);
+        }
+        (name, "initial" | "unset") => {
+            inherit_properties!(None, name);
+        }
+        _ => return false,
+    }
+
+    true
 }
 
 fn inherit_property(
@@ -208,6 +232,7 @@ fn inherit_property(
         "width" => copy_field!(width),
         "height" => copy_field!(height),
         "color" => copy_field!(color),
+        "font-size" => copy_field!(font.size),
         _ if name.starts_with("margin") => {
             match_edges!("margin", margin);
         }
