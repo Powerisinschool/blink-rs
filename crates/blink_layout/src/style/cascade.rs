@@ -143,6 +143,7 @@ fn apply_css_wide_keyword(
 
     match (name, value) {
         ("all", "unset") => {
+            *style = default_style.clone();
             inherit_properties!("color", "font-size");
         }
         (name, "inherit") => {

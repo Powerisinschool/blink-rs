@@ -351,22 +351,37 @@ mod tests {
     }
 
     #[test]
-    fn all_unset_preserves_typography() {
-        let (parent, child, style_cache) = compute_parent_child_styles(
+    fn all_unset_resets_non_inherited_properties() {
+        let (_, child, style_cache) = compute_parent_child_styles(
             "div",
             "span",
             r#"
             div {
-              font-size: 32px;
+                font-size: 32px;
+                color: red;
+                width: 300px;
             }
 
             span {
-              all: unset;
+                font-size: 20px;
+                color: blue;
+                width: 100px;
+                padding: 20px;
+
+                all: unset;
             }"#,
         );
 
-        assert_eq!(style_cache.get_for_node(parent).unwrap().font.size, 32.0);
         assert_eq!(style_cache.get_for_node(child).unwrap().font.size, 32.0);
+        assert_eq!(
+            style_cache.get_for_node(child).unwrap().color,
+            Color::new(255, 0, 0, 255)
+        );
+        assert_eq!(style_cache.get_for_node(child).unwrap().width, None);
+        assert_eq!(
+            style_cache.get_for_node(child).unwrap().padding,
+            EdgeSizes::default()
+        );
     }
 
     #[test]
