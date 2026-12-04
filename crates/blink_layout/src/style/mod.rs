@@ -497,7 +497,7 @@ mod tests {
         let (parent, child, style_cache) = compute_parent_child_styles(
             "div",
             "span",
-            "div { width: 100px; } span { width: unset; }",
+            "div { width: 100px; } span { width: 200px; width: unset; }",
         );
 
         assert_eq!(style_cache.get_for_node(parent).unwrap().width, Some(100.0));
