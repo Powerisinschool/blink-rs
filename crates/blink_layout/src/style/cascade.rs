@@ -16,10 +16,10 @@ pub(super) fn cascade_properties(
     let matched_rules = &*matched_rules; // Freeze the matched_rules slice to prevent further modifications
 
     let default_style = ComputedStyle::new(display, None, None);
-    let (parent_color, parent_font) = parent_style
-        .map_or((Color::BLACK, FontStyle::default()), |p| {
-            (p.color, p.font.clone())
-        });
+    let (parent_color, parent_font) = parent_style.map_or_else(
+        || (Color::BLACK, FontStyle::default()),
+        |p| (p.color, p.font.clone()),
+    );
 
     let mut style = default_style.clone();
     style.color = parent_color;
@@ -136,9 +136,6 @@ fn apply_css_wide_keyword(
                 inherit_property(style, parent_style, default_style, $prop_name);
             )+
         };
-        ($parent_style:ident, $prop_name:ident) => {
-            inherit_property(style, $parent_style, default_style, $prop_name);
-        };
     }
 
     match (name, value) {
@@ -147,13 +144,13 @@ fn apply_css_wide_keyword(
             inherit_properties!("color", "font-size");
         }
         (name, "inherit") => {
-            inherit_properties!(parent_style, name);
+            inherit_property(style, parent_style, default_style, name);
         }
         (name, "unset") if is_inherited(name) => {
-            inherit_properties!(parent_style, name);
+            inherit_property(style, parent_style, default_style, name);
         }
         (name, "initial" | "unset") => {
-            inherit_properties!(None, name);
+            inherit_property(style, None, default_style, name);
         }
         _ => return false,
     }
