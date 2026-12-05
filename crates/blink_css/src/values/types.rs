@@ -1,3 +1,4 @@
+use blink_core::units::AppUnit;
 use cssparser::match_ignore_ascii_case;
 use std::str::FromStr;
 
@@ -42,4 +43,17 @@ impl AbsoluteLengthUnit {
             AbsoluteLengthUnit::Q => 96.0 / (25.4 * 4.0),
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SpecifiedLength {
+    Absolute(AppUnit),
+    Em(f32),
+    Rem(f32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SpecifiedFontSize {
+    Length(SpecifiedLength),
+    Percentage(f32),
 }
