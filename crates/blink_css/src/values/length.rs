@@ -8,6 +8,7 @@ pub enum AllowedNumericRange {
     NonNegative,
 }
 
+/// Parses a CSS <length> value and returns the corresponding AppUnit if valid, or None if invalid.
 pub fn parse_absolute_length(value: &str) -> Option<AppUnit> {
     let mut parser = Parser::new(value);
 
@@ -17,6 +18,8 @@ pub fn parse_absolute_length(value: &str) -> Option<AppUnit> {
     Some(length)
 }
 
+/// Parses a CSS <length> value and returns the corresponding AppUnit if valid *and non-negative*,
+/// or None if invalid or negative.
 pub fn parse_non_negative_absolute_length(value: &str) -> Option<AppUnit> {
     let mut parser = Parser::new(value);
 
