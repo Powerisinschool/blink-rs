@@ -3,20 +3,45 @@ use blink_core::units::AppUnit;
 use cssparser::{Parser, Token};
 use std::str::FromStr;
 
+pub enum AllowedNumericRange {
+    Any,
+    NonNegative,
+}
+
 pub fn parse_absolute_length(value: &str) -> Option<AppUnit> {
     let mut parser = Parser::new(value);
 
-    let length = parse_absolute_length_token(&mut parser)?;
+    let length = parse_absolute_length_token(&mut parser, AllowedNumericRange::Any)?;
     parser.expect_exhausted().ok()?;
 
     Some(length)
 }
 
-fn parse_absolute_length_token(parser: &mut Parser<'_>) -> Option<AppUnit> {
+pub fn parse_non_negative_absolute_length(value: &str) -> Option<AppUnit> {
+    let mut parser = Parser::new(value);
+
+    let length = parse_absolute_length_token(&mut parser, AllowedNumericRange::NonNegative)?;
+    parser.expect_exhausted().ok()?;
+
+    Some(length)
+}
+
+fn parse_absolute_length_token(
+    parser: &mut Parser<'_>,
+    range: AllowedNumericRange,
+) -> Option<AppUnit> {
+    let min_value = match range {
+        AllowedNumericRange::Any => f64::NEG_INFINITY,
+        AllowedNumericRange::NonNegative => 0.0,
+    };
+
     match parser.next().ok()? {
         Token::Dimension { value, unit, .. } => {
             let unit = AbsoluteLengthUnit::from_str(unit).ok()?;
             let px_value = (*value as f64) * unit.px_per_unit();
+            if px_value < min_value {
+                return None;
+            }
             AppUnit::from_px(px_value)
         }
         Token::Number { value, .. } if *value == 0.0 => Some(AppUnit::ZERO),
@@ -158,6 +183,32 @@ mod tests {
     }
 
     #[test]
+    fn test_non_negative_absolute_length() {
+        let valid_cases = [("24px", 1440), ("0.001px", 0), ("0px", 0), ("-0px", 0)];
+
+        for (input, expected) in valid_cases {
+            assert_eq!(
+                parse_non_negative_absolute_length(input).map(|au| au.raw()),
+                Some(expected),
+                "Incorrect conversion for input: {}",
+                input
+            );
+        }
+    }
+
+    #[test]
+    fn test_invalid_non_negative_absolute_length() {
+        let invalid_cases = ["-24px", "-0.001in", "-0.0001cm", "-1in"];
+
+        for input in invalid_cases {
+            assert!(
+                parse_non_negative_absolute_length(input).is_none(),
+                "Unexpected valid non-negative length: {input:?}"
+            );
+        }
+    }
+
+    #[test]
     fn test_scientific_notation() {
         let cases = [
             ("1e2px", 6000),
@@ -214,13 +265,13 @@ mod tests {
         let mut parser = Parser::new(input);
 
         assert_eq!(
-            parse_absolute_length_token(&mut parser).map(|au| au.raw()),
+            parse_absolute_length_token(&mut parser, AllowedNumericRange::Any).map(|au| au.raw()),
             Some(600),
             "Incorrect conversion for first token in input: {}",
             input
         );
         assert_eq!(
-            parse_absolute_length_token(&mut parser).map(|au| au.raw()),
+            parse_absolute_length_token(&mut parser, AllowedNumericRange::Any).map(|au| au.raw()),
             Some(4535),
             "Incorrect conversion for second token in input: {}",
             input
