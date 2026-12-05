@@ -43,6 +43,3 @@ impl AbsoluteLengthUnit {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {}

@@ -6,25 +6,22 @@ use std::str::FromStr;
 pub fn parse_absolute_length(value: &str) -> Option<AppUnit> {
     let mut parser = Parser::new(value);
 
-    parse_absolute_length_token(&mut parser)
-}
-
-fn parse_absolute_length_token(parser: &mut Parser<'_>) -> Option<AppUnit> {
-    let length = match parser.next().ok()? {
-        Token::Dimension { value, unit, .. } => {
-            let unit = AbsoluteLengthUnit::from_str(unit).ok()?;
-            let px_value = (*value as f64) * unit.px_per_unit();
-            AppUnit::from_px(px_value)?
-        }
-        Token::Number { value, .. } if *value == 0.0 => AppUnit::ZERO,
-        _ => {
-            return None;
-        }
-    };
-
+    let length = parse_absolute_length_token(&mut parser)?;
     parser.expect_exhausted().ok()?;
 
     Some(length)
+}
+
+fn parse_absolute_length_token(parser: &mut Parser<'_>) -> Option<AppUnit> {
+    match parser.next().ok()? {
+        Token::Dimension { value, unit, .. } => {
+            let unit = AbsoluteLengthUnit::from_str(unit).ok()?;
+            let px_value = (*value as f64) * unit.px_per_unit();
+            AppUnit::from_px(px_value)
+        }
+        Token::Number { value, .. } if *value == 0.0 => Some(AppUnit::ZERO),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -209,5 +206,25 @@ mod tests {
                 input
             );
         }
+    }
+
+    #[test]
+    fn test_parse_absolute_length_token_is_composable() {
+        let input = "10px 2cm";
+        let mut parser = Parser::new(input);
+
+        assert_eq!(
+            parse_absolute_length_token(&mut parser).map(|au| au.raw()),
+            Some(600),
+            "Incorrect conversion for first token in input: {}",
+            input
+        );
+        assert_eq!(
+            parse_absolute_length_token(&mut parser).map(|au| au.raw()),
+            Some(4535),
+            "Incorrect conversion for second token in input: {}",
+            input
+        );
+        parser.expect_exhausted().ok();
     }
 }
