@@ -40,6 +40,7 @@ version = "0.1.0"
 name = "blink_css"
 version = "0.1.0"
 dependencies = [
+ "blink_core",
  "cssparser",
 ]
 
