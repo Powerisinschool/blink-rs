@@ -10,6 +10,7 @@ pub(super) fn cascade_properties(
     matched_rules: &mut Vec<&CSSStyleRule>,
     parent_style: Option<&ComputedStyle>,
     node_id: usize,
+    root_font_size: f32,
     ctx: &StyleContext,
     display: Display,
 ) -> ComputedStyle {
@@ -84,7 +85,8 @@ pub(super) fn cascade_properties(
                 }
                 "font-size" => {
                     if let Some(specified) = parse_font_size(value)
-                        && let Some(size) = resolve_font_size(specified, parent_font_size)
+                        && let Some(size) =
+                            resolve_font_size(specified, parent_font_size, root_font_size)
                     {
                         style.font.size = size;
                     }
@@ -106,13 +108,16 @@ pub(super) fn cascade_properties(
     style
 }
 
-fn resolve_font_size(specified_font_size: SpecifiedFontSize, parent_font_size: f32) -> Option<f32> {
+fn resolve_font_size(
+    specified_font_size: SpecifiedFontSize,
+    parent_font_size: f32,
+    root_font_size: f32,
+) -> Option<f32> {
     let size = match specified_font_size {
         SpecifiedFontSize::Length(length) => match length {
             SpecifiedLength::Absolute(length) => length.to_px() as f32,
             SpecifiedLength::Em(value) => value * parent_font_size,
-            // TODO: Resolve against the `:root` font size
-            SpecifiedLength::Rem(_length) => return None,
+            SpecifiedLength::Rem(value) => value * root_font_size,
         },
         SpecifiedFontSize::Percentage(value) => value * parent_font_size,
     };
@@ -554,7 +559,7 @@ mod tests {
             let specified = parse_font_size(input).unwrap();
 
             assert_eq!(
-                resolve_font_size(specified, 16.0),
+                resolve_font_size(specified, 16.0, 0.0),
                 Some(expected),
                 "Incorrect computed font size for {input:?}"
             );
@@ -581,10 +586,33 @@ mod tests {
             let specified = parse_font_size(input).unwrap();
 
             assert_eq!(
-                resolve_font_size(specified, parent_size),
+                resolve_font_size(specified, parent_size, 0.0),
                 Some(expected),
                 "Incorrect computed font size for {input:?} \
              with parent size {parent_size}px"
+            );
+        }
+    }
+
+    #[test]
+    fn test_resolve_root_relative_font_sizes() {
+        let cases = [
+            ("1rem", 16.0, 16.0),
+            ("2rem", 16.0, 32.0),
+            ("0.5rem", 16.0, 8.0),
+            ("1rem", 20.0, 20.0),
+            ("2rem", 20.0, 40.0),
+            ("0.5rem", 20.0, 10.0),
+        ];
+
+        for (input, root_size, expected) in cases {
+            let specified = parse_font_size(input).unwrap();
+
+            assert_eq!(
+                resolve_font_size(specified, 0.0, root_size),
+                Some(expected),
+                "Incorrect computed font size for {input:?} \
+             with root size {root_size}px"
             );
         }
     }
@@ -598,7 +626,7 @@ mod tests {
 
         for specified in cases {
             assert_eq!(
-                resolve_font_size(specified, 16.0),
+                resolve_font_size(specified, 16.0, 0.0),
                 None,
                 "Expected computed font size overflow: {specified:?}"
             );
