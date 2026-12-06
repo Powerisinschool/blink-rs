@@ -590,6 +590,55 @@ mod tests {
     }
 
     #[test]
+    fn computes_font_size_rem() {
+        let mut dom = Dom::new();
+
+        let vroot = dom.add_element(0, None);
+        dom.set_virtual_root(vroot)
+            .expect("Failed to set virtual root");
+
+        let html = dom.add_element(get_tag_index("html"), None);
+        let body = dom.add_element(get_tag_index("body"), None);
+        let span = dom.add_element(get_tag_index("span"), None);
+
+        dom.set_parent(html, vroot).expect("Failed to set parent");
+        dom.set_first_child(vroot, Some(html))
+            .expect("Failed to set first child");
+
+        dom.set_parent(body, html).expect("Failed to set parent");
+        dom.set_first_child(html, Some(body))
+            .expect("Failed to set first child");
+
+        dom.set_parent(span, body).expect("Failed to set parent");
+        dom.set_first_child(body, Some(span))
+            .expect("Failed to set first child");
+
+        let mut stylesheet = CSSStyleSheet::new();
+        let css = r#"
+            :root {
+                font-size: 30px;
+                font-size: 2rem;
+            }
+
+            body {
+                font-size: 20px;
+            }
+
+            span {
+                font-size: 2rem;
+            }
+        "#;
+        parse_css_into_stylesheet(css, &mut stylesheet);
+
+        let ctx = make_test_ctx(&dom, &stylesheet);
+        let style_cache = ctx.compute_styles(vroot, None);
+
+        assert_eq!(style_cache.get_for_node(html).unwrap().font.size, 32.0);
+        assert_eq!(style_cache.get_for_node(body).unwrap().font.size, 20.0);
+        assert_eq!(style_cache.get_for_node(span).unwrap().font.size, 64.0);
+    }
+
+    #[test]
     fn inherits_custom_properties() {
         let mut dom = Dom::new();
 
