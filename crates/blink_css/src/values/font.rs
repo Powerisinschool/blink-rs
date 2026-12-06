@@ -91,7 +91,7 @@ mod tests {
             "-0.001px",
             "-2em",
             "-50%",
-            // "1e40%", // cssparser returns it as a valid percentage
+            "1e41%",
             "12px 2em",
             "150% 12px",
             "auto",
