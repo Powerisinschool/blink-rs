@@ -232,21 +232,22 @@ mod tests {
     #[test]
     fn test_relative_lengths() {
         let cases = [
-            ("2em", Em(2.0)),
-            ("1.5REM", Rem(1.5)),
-            ("-2em", Em(-2.0)),
-            ("-2rem", Rem(-2.0)),
-            ("2em", Em(2.0)),
-            ("0em", Em(0.0)),
-            ("0rem", Rem(0.0)),
+            ("2em", Any, Em(2.0)),
+            ("1.5REM", Any, Rem(1.5)),
+            ("-2em", Any, Em(-2.0)),
+            ("-2rem", Any, Rem(-2.0)),
+            ("2em", NonNegative, Em(2.0)),
+            ("0em", NonNegative, Em(0.0)),
+            ("0rem", NonNegative, Rem(0.0)),
         ];
 
-        for (input, expected) in cases {
+        for (input, range, expected) in cases {
             assert_eq!(
-                parse_length(input, AllowedNumericRange::Any),
+                parse_length(input, range),
                 Some(expected),
-                "Incorrect conversion for input: {}",
-                input
+                "Incorrect conversion for input: {} \nwith range {:?}",
+                input,
+                range
             );
         }
     }

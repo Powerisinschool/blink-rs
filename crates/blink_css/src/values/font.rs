@@ -70,17 +70,21 @@ mod tests {
 
     #[test]
     fn test_parse_percentage_font_sizes() {
-        let cases = [("150%", 1.5), ("0%", 0.0)];
+        let cases = [
+            ("150%", 1.5),
+            ("200%", 2.0),
+            ("50%", 0.5),
+            ("0%", 0.0),
+            ("-0%", 0.0),
+            (".5%", 0.005),
+            ("1e40%", 1e38),
+        ];
 
         for (input, expected) in cases {
             assert_eq!(
-                parse_font_size(input).and_then(|size| match size {
-                    Percentage(val) => Some(val),
-                    _ => None,
-                }),
-                Some(expected),
-                "Incorrect conversion for input: {}",
-                input
+                parse_font_size(input),
+                Some(Percentage(expected)),
+                "Incorrect percentage conversion for {input:?}"
             );
         }
     }
@@ -90,11 +94,16 @@ mod tests {
         let cases = [
             "-0.001px",
             "-2em",
+            "-2rem",
             "-50%",
+            "1e40em",
+            "1e40rem",
             "1e41%",
             "12px 2em",
             "150% 12px",
             "auto",
+            "12",
+            "",
         ];
 
         for input in cases {

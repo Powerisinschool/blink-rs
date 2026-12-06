@@ -468,43 +468,126 @@ mod tests {
         assert_eq!(style_cache.get_for_node(child).unwrap().font.size, 24.0);
     }
 
-    // #[test]
-    // fn computes_font_size_em() {
-    //     let (parent, child, style_cache) = compute_parent_child_styles(
-    //         "div",
-    //         "span",
-    //         r#"
-    //         div {
-    //             font-size: 20px;
-    //         }
-    //
-    //         span {
-    //             font-size: 2em;
-    //         }"#,
-    //     );
-    //
-    //     assert_eq!(style_cache.get_for_node(parent).unwrap().font.size, 20.0);
-    //     assert_eq!(style_cache.get_for_node(child).unwrap().font.size, 40.0);
-    // }
-    //
-    // #[test]
-    // fn computes_font_size_percentage() {
-    //     let (parent, child, style_cache) = compute_parent_child_styles(
-    //         "div",
-    //         "span",
-    //         r#"
-    //         div {
-    //             font-size: 20px;
-    //         }
-    //
-    //         span {
-    //             font-size: 150%;
-    //         }"#,
-    //     );
-    //
-    //     assert_eq!(style_cache.get_for_node(parent).unwrap().font.size, 20.0);
-    //     assert_eq!(style_cache.get_for_node(child).unwrap().font.size, 30.0);
-    // }
+    #[test]
+    fn computes_font_size_em() {
+        let (parent, child, style_cache) = compute_parent_child_styles(
+            "div",
+            "span",
+            r#"
+            div {
+                font-size: 20px;
+            }
+
+            span {
+                font-size: 2em;
+            }"#,
+        );
+
+        assert_eq!(style_cache.get_for_node(parent).unwrap().font.size, 20.0);
+        assert_eq!(style_cache.get_for_node(child).unwrap().font.size, 40.0);
+    }
+
+    #[test]
+    fn computes_font_size_percentage() {
+        let (parent, child, style_cache) = compute_parent_child_styles(
+            "div",
+            "span",
+            r#"
+            div {
+                font-size: 20px;
+            }
+
+            span {
+                font-size: 150%;
+            }"#,
+        );
+
+        assert_eq!(style_cache.get_for_node(parent).unwrap().font.size, 20.0);
+        assert_eq!(style_cache.get_for_node(child).unwrap().font.size, 30.0);
+    }
+
+    #[test]
+    fn relative_font_size_uses_parent_not_previous_declaration() {
+        let cases = [
+            ("30px", "2em", 40.0),
+            ("2em", "3em", 60.0),
+            ("30px", "150%", 30.0),
+            ("200%", "150%", 30.0),
+            ("2em", "150%", 30.0),
+            ("150%", "2em", 40.0),
+        ];
+
+        for (first, second, expected) in cases {
+            let css = format!(
+                r#"
+                div {{
+                    font-size: 20px;
+                }}
+
+                span {{
+                    font-size: {first};
+                    font-size: {second};
+                }}
+                "#
+            );
+
+            let (parent, child, style_cache) = compute_parent_child_styles("div", "span", &css);
+
+            assert_eq!(style_cache.get_for_node(parent).unwrap().font.size, 20.0);
+
+            assert_eq!(
+                style_cache.get_for_node(child).unwrap().font.size,
+                expected,
+                "Incorrect resolution for {first} followed by {second}"
+            );
+        }
+    }
+
+    #[test]
+    fn relative_font_size_without_parent_uses_initial() {
+        let cases = [("2em", 32.0), ("150%", 24.0), ("50%", 8.0)];
+
+        for (input, expected) in cases {
+            let css = format!("div {{ font-size: {input}; }}");
+
+            let (parent, _, style_cache) = compute_parent_child_styles("div", "span", &css);
+
+            assert_eq!(
+                style_cache.get_for_node(parent).unwrap().font.size,
+                expected,
+                "Incorrect initial-relative font size for {input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn font_size_resolution_overflow_preserves_valid_size() {
+        let cases = ["1e38em", "1e40%"];
+
+        for input in cases {
+            let css = format!(
+                r#"
+            div {{
+                font-size: 20px;
+            }}
+
+            span {{
+                font-size: 24px;
+                font-size: {input};
+            }}
+            "#
+            );
+
+            let (_, child, style_cache) = compute_parent_child_styles("div", "span", &css);
+
+            assert_eq!(
+                style_cache.get_for_node(child).unwrap().font.size,
+                24.0,
+                "Overflowing font size should not replace \
+             the previous valid value: {input:?}"
+            );
+        }
+    }
 
     #[test]
     fn inherits_custom_properties() {

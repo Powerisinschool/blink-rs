@@ -4,7 +4,7 @@ use super::types::{
 use crate::style::context::StyleContext;
 use crate::style::custom_properties::resolve_var_parts;
 use blink_css::CSSStyleRule;
-use blink_css::values::parse_font_size;
+use blink_css::values::{SpecifiedFontSize, SpecifiedLength, parse_font_size};
 
 pub(super) fn cascade_properties(
     matched_rules: &mut Vec<&CSSStyleRule>,
@@ -21,6 +21,8 @@ pub(super) fn cascade_properties(
         || (Color::BLACK, FontStyle::default()),
         |p| (p.color, p.font.clone()),
     );
+
+    let parent_font_size = parent_font.size;
 
     let mut style = default_style.clone();
     style.color = parent_color;
@@ -81,7 +83,9 @@ pub(super) fn cascade_properties(
                     }
                 }
                 "font-size" => {
-                    if let Some(size) = retrieve_font_size(value) {
+                    if let Some(specified) = parse_font_size(value)
+                        && let Some(size) = resolve_font_size(specified, parent_font_size)
+                    {
                         style.font.size = size;
                     }
                 }
@@ -102,35 +106,19 @@ pub(super) fn cascade_properties(
     style
 }
 
-// stub implementation
-// TODO: Implement proper parsing for font sizes
-fn retrieve_font_size(value: &str) -> Option<f32> {
-    parse_font_size(value).map(|f| match f {
-        blink_css::values::SpecifiedFontSize::Length(length) => length
-            .as_absolute()
-            .map(|l| l.to_px() as f32)
-            .unwrap_or(0.0),
-        blink_css::values::SpecifiedFontSize::Percentage(percent) => percent * 16.0, // Assuming 16px as the base font size
-    })
-}
+fn resolve_font_size(specified_font_size: SpecifiedFontSize, parent_font_size: f32) -> Option<f32> {
+    let size = match specified_font_size {
+        SpecifiedFontSize::Length(length) => match length {
+            SpecifiedLength::Absolute(length) => length.to_px() as f32,
+            SpecifiedLength::Em(value) => value * parent_font_size,
+            // TODO: Resolve against the `:root` font size
+            SpecifiedLength::Rem(_length) => return None,
+        },
+        SpecifiedFontSize::Percentage(value) => value * parent_font_size,
+    };
 
-// fn parse_font_size(value: &str) -> Option<f32> {
-//     let value = value.trim().to_ascii_lowercase();
-//     if let Some(value) = value.strip_suffix("px")
-//         && !value.ends_with(" ")
-//     {
-//         value
-//             .parse::<f32>()
-//             .ok()
-//             .filter(|v| *v >= 0.0 && v.is_finite()) // reject negative values
-//     } else if let Ok(value) = value.parse::<f32>()
-//         && value == 0.0
-//     {
-//         Some(value)
-//     } else {
-//         None
-//     }
-// }
+    (size.is_finite() && size >= 0.0).then_some(size)
+}
 
 fn is_inherited(name: &str) -> bool {
     matches!(name, "color" | "font-size")
@@ -544,27 +532,77 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_font_size_value_edge_cases() {
-        assert_eq!(retrieve_font_size("24px"), Some(24.0));
-        assert_eq!(retrieve_font_size("12.5px"), Some(12.5));
+    fn test_resolve_absolute_font_sizes() {
+        let cases = [
+            ("24px", 24.0),
+            ("12.5px", 12.5),
+            ("18pt", 24.0),
+            ("1.5pc", 24.0),
+            ("0.25in", 24.0),
+            ("0.635cm", 24.0),
+            ("6.35mm", 24.0),
+            ("25.4Q", 24.0),
+            ("0px", 0.0),
+            ("0", 0.0),
+            ("0.0", 0.0),
+            ("-0", 0.0),
+            ("+0", 0.0),
+            ("24PX", 24.0),
+        ];
 
-        assert_eq!(retrieve_font_size("0px"), Some(0.0));
-        assert_eq!(retrieve_font_size("0"), Some(0.0));
-        assert_eq!(retrieve_font_size("0.0"), Some(0.0));
-        assert_eq!(retrieve_font_size("-0"), Some(0.0));
-        assert_eq!(retrieve_font_size("+0"), Some(0.0));
-        assert_eq!(retrieve_font_size("24PX"), Some(24.0));
+        for (input, expected) in cases {
+            let specified = parse_font_size(input).unwrap();
 
-        // Unhandled units and keywords should safely fall back to None (auto)
-        assert_eq!(retrieve_font_size("-10px"), None);
-        assert_eq!(retrieve_font_size("24"), None);
-        assert_eq!(retrieve_font_size("NaN"), None);
-        assert_eq!(retrieve_font_size("NaNpx"), None);
-        assert_eq!(retrieve_font_size("inf"), None);
-        assert_eq!(retrieve_font_size("infpx"), None);
-        assert_eq!(retrieve_font_size("1e40px"), None);
-        assert_eq!(retrieve_font_size("24 px"), None);
-        assert_eq!(retrieve_font_size("invalid"), None);
+            assert_eq!(
+                resolve_font_size(specified, 16.0),
+                Some(expected),
+                "Incorrect computed font size for {input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_resolve_parent_relative_font_sizes() {
+        let cases = [
+            ("2em", 20.0, 40.0),
+            ("1.5em", 20.0, 30.0),
+            ("0.5em", 20.0, 10.0),
+            ("150%", 20.0, 30.0),
+            ("200%", 20.0, 40.0),
+            ("50%", 20.0, 10.0),
+            ("100%", 24.0, 24.0),
+            ("0em", 20.0, 0.0),
+            ("0%", 20.0, 0.0),
+            ("2em", 0.0, 0.0),
+            ("150%", 0.0, 0.0),
+        ];
+
+        for (input, parent_size, expected) in cases {
+            let specified = parse_font_size(input).unwrap();
+
+            assert_eq!(
+                resolve_font_size(specified, parent_size),
+                Some(expected),
+                "Incorrect computed font size for {input:?} \
+             with parent size {parent_size}px"
+            );
+        }
+    }
+
+    #[test]
+    fn test_font_size_resolution_overflow() {
+        let cases = [
+            SpecifiedFontSize::Length(SpecifiedLength::Em(f32::MAX)),
+            SpecifiedFontSize::Percentage(f32::MAX),
+        ];
+
+        for specified in cases {
+            assert_eq!(
+                resolve_font_size(specified, 16.0),
+                None,
+                "Expected computed font size overflow: {specified:?}"
+            );
+        }
     }
 
     #[test]
