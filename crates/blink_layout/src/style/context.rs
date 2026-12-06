@@ -1,4 +1,5 @@
 use crate::style::custom_properties::{CustomPropTable, PropInterner};
+use crate::style::types::FontStyle;
 use crate::style::{ComputedStyle, Display, StyleCache, cascade, matching};
 use blink_css::CSSStyleSheet;
 use blink_dom::{Dom, DomNodeId};
@@ -54,6 +55,9 @@ impl<'a> StyleContext<'a> {
 
         let mut stack = vec![(root, None)];
 
+        let document_element = self.dom.document_element_id();
+        let mut root_font_size = FontStyle::default().size;
+
         while let Some((node_id, parent_id)) = stack.pop() {
             let Some(node) = self.dom.get_node(node_id) else {
                 continue;
@@ -65,7 +69,18 @@ impl<'a> StyleContext<'a> {
 
             if self.is_stylable_element(node_id) {
                 let parent_style = parent_id.and_then(|pid| style_cache.get_for_node(pid));
-                let computed_style = self.compute_element_style(node_id, parent_style);
+
+                let computed_style =
+                    self.compute_element_style(node_id, parent_style, root_font_size);
+
+                // Relies on the assumption that we receive the virtual root or root element first,
+                // though there is no explicit enforcement of that contract.
+                // If we allow subtree styling, we will need to update this to retrieve the
+                // root font size from the style cache at the subtree root. Too much work 😂
+                if Some(node_id) == document_element {
+                    root_font_size = computed_style.font.size; // update if root
+                }
+
                 style_cache.insert(node_id, computed_style);
             }
 
@@ -83,20 +98,17 @@ impl<'a> StyleContext<'a> {
         &self,
         node_id: DomNodeId,
         parent_style: Option<&ComputedStyle>,
+        root_font_size: f32,
     ) -> ComputedStyle {
         let mut rules = matching::get_matching_rules(node_id, self.dom, self.stylesheet);
 
-        let computed_style = cascade::cascade_properties(
+        cascade::cascade_properties(
             &mut rules,
             parent_style,
             node_id.slot(),
+            root_font_size,
             self,
             self.default_display(node_id),
-        );
-
-        // Compute custom properties (CSS variables) based on parent style if available
-        // Resolve var() in declarations using parent_style if necessary
-
-        computed_style
+        )
     }
 }

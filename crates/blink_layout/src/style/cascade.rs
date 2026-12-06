@@ -1,14 +1,16 @@
 use super::types::{
-    BorderSide, BorderStyle, Color, ComputedStyle, Display, EdgeSizes, SpecifiedColor,
+    BorderSide, BorderStyle, Color, ComputedStyle, Display, EdgeSizes, FontStyle, SpecifiedColor,
 };
 use crate::style::context::StyleContext;
 use crate::style::custom_properties::resolve_var_parts;
 use blink_css::CSSStyleRule;
+use blink_css::values::{SpecifiedFontSize, SpecifiedLength, parse_font_size};
 
 pub(super) fn cascade_properties(
     matched_rules: &mut Vec<&CSSStyleRule>,
     parent_style: Option<&ComputedStyle>,
     node_id: usize,
+    root_font_size: f32,
     ctx: &StyleContext,
     display: Display,
 ) -> ComputedStyle {
@@ -16,10 +18,16 @@ pub(super) fn cascade_properties(
     let matched_rules = &*matched_rules; // Freeze the matched_rules slice to prevent further modifications
 
     let default_style = ComputedStyle::new(display, None, None);
-    let parent_color = parent_style.map_or(Color::BLACK, |p| p.color);
+    let (parent_color, parent_font) = parent_style.map_or_else(
+        || (Color::BLACK, FontStyle::default()),
+        |p| (p.color, p.font.clone()),
+    );
+
+    let parent_font_size = parent_font.size;
 
     let mut style = default_style.clone();
     style.color = parent_color;
+    style.font = parent_font;
 
     for rule in matched_rules {
         let Some(props) = rule.properties(ctx.stylesheet) else {
@@ -38,27 +46,14 @@ pub(super) fn cascade_properties(
                 continue; // Skip if the value cannot be resolved
             };
 
-            match value.trim().to_ascii_lowercase().as_str() {
-                "inherit" => {
-                    inherit_property(&mut style, parent_style, &default_style, name);
-                    continue; // Skip further processing for inherited properties
-                }
-                "unset" => {
-                    if name == "all" {
-                        style = default_style.clone();
-                        inherit_property(&mut style, parent_style, &default_style, "color");
-                    } else if is_inherited(name) {
-                        inherit_property(&mut style, parent_style, &default_style, name);
-                    } else {
-                        inherit_property(&mut style, None, &default_style, name);
-                    }
-                    continue; // Skip further processing for unset properties
-                }
-                "initial" => {
-                    inherit_property(&mut style, None, &default_style, name);
-                    continue; // Skip further processing for initial properties
-                }
-                _ => {}
+            if apply_css_wide_keyword(
+                &mut style,
+                parent_style,
+                &default_style,
+                name,
+                value.to_ascii_lowercase().trim(),
+            ) {
+                continue; // Skip further processing if the helper handled the property
             }
 
             let value = value.as_str();
@@ -88,6 +83,14 @@ pub(super) fn cascade_properties(
                         style.color = c.resolve(parent_color);
                     }
                 }
+                "font-size" => {
+                    if let Some(specified) = parse_font_size(value)
+                        && let Some(size) =
+                            resolve_font_size(specified, parent_font_size, root_font_size)
+                    {
+                        style.font.size = size;
+                    }
+                }
                 name if name.starts_with("margin") => {
                     apply_edge_declaration(name, "margin", value, true, &mut style.margin);
                 }
@@ -105,8 +108,60 @@ pub(super) fn cascade_properties(
     style
 }
 
+fn resolve_font_size(
+    specified_font_size: SpecifiedFontSize,
+    parent_font_size: f32,
+    root_font_size: f32,
+) -> Option<f32> {
+    let size = match specified_font_size {
+        SpecifiedFontSize::Length(length) => match length {
+            SpecifiedLength::Absolute(length) => length.to_px() as f32,
+            SpecifiedLength::Em(value) => value * parent_font_size,
+            SpecifiedLength::Rem(value) => value * root_font_size,
+        },
+        SpecifiedFontSize::Percentage(value) => value * parent_font_size,
+    };
+
+    (size.is_finite() && size >= 0.0).then_some(size)
+}
+
 fn is_inherited(name: &str) -> bool {
-    matches!(name, "color")
+    matches!(name, "color" | "font-size")
+}
+
+fn apply_css_wide_keyword(
+    style: &mut ComputedStyle,
+    parent_style: Option<&ComputedStyle>,
+    default_style: &ComputedStyle,
+    name: &str,
+    value: &str,
+) -> bool {
+    macro_rules! inherit_properties {
+        ($($prop_name:literal),+) => {
+            $(
+                inherit_property(style, parent_style, default_style, $prop_name);
+            )+
+        };
+    }
+
+    match (name, value) {
+        ("all", "unset") => {
+            *style = default_style.clone();
+            inherit_properties!("color", "font-size");
+        }
+        (name, "inherit") => {
+            inherit_property(style, parent_style, default_style, name);
+        }
+        (name, "unset") if is_inherited(name) => {
+            inherit_property(style, parent_style, default_style, name);
+        }
+        (name, "initial" | "unset") => {
+            inherit_property(style, None, default_style, name);
+        }
+        _ => return false,
+    }
+
+    true
 }
 
 fn inherit_property(
@@ -181,6 +236,7 @@ fn inherit_property(
         "width" => copy_field!(width),
         "height" => copy_field!(height),
         "color" => copy_field!(color),
+        "font-size" => copy_field!(font.size),
         _ if name.starts_with("margin") => {
             match_edges!("margin", margin);
         }
@@ -478,6 +534,103 @@ mod tests {
         assert_eq!(parse_px_value("auto"), None);
         assert_eq!(parse_px_value("100vw"), None);
         assert_eq!(parse_px_value("inherit"), None);
+    }
+
+    #[test]
+    fn test_resolve_absolute_font_sizes() {
+        let cases = [
+            ("24px", 24.0),
+            ("12.5px", 12.5),
+            ("18pt", 24.0),
+            ("1.5pc", 24.0),
+            ("0.25in", 24.0),
+            ("0.635cm", 24.0),
+            ("6.35mm", 24.0),
+            ("25.4Q", 24.0),
+            ("0px", 0.0),
+            ("0", 0.0),
+            ("0.0", 0.0),
+            ("-0", 0.0),
+            ("+0", 0.0),
+            ("24PX", 24.0),
+        ];
+
+        for (input, expected) in cases {
+            let specified = parse_font_size(input).unwrap();
+
+            assert_eq!(
+                resolve_font_size(specified, 16.0, 0.0),
+                Some(expected),
+                "Incorrect computed font size for {input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_resolve_parent_relative_font_sizes() {
+        let cases = [
+            ("2em", 20.0, 40.0),
+            ("1.5em", 20.0, 30.0),
+            ("0.5em", 20.0, 10.0),
+            ("150%", 20.0, 30.0),
+            ("200%", 20.0, 40.0),
+            ("50%", 20.0, 10.0),
+            ("100%", 24.0, 24.0),
+            ("0em", 20.0, 0.0),
+            ("0%", 20.0, 0.0),
+            ("2em", 0.0, 0.0),
+            ("150%", 0.0, 0.0),
+        ];
+
+        for (input, parent_size, expected) in cases {
+            let specified = parse_font_size(input).unwrap();
+
+            assert_eq!(
+                resolve_font_size(specified, parent_size, 0.0),
+                Some(expected),
+                "Incorrect computed font size for {input:?} \
+             with parent size {parent_size}px"
+            );
+        }
+    }
+
+    #[test]
+    fn test_resolve_root_relative_font_sizes() {
+        let cases = [
+            ("1rem", 16.0, 16.0),
+            ("2rem", 16.0, 32.0),
+            ("0.5rem", 16.0, 8.0),
+            ("1rem", 20.0, 20.0),
+            ("2rem", 20.0, 40.0),
+            ("0.5rem", 20.0, 10.0),
+        ];
+
+        for (input, root_size, expected) in cases {
+            let specified = parse_font_size(input).unwrap();
+
+            assert_eq!(
+                resolve_font_size(specified, 0.0, root_size),
+                Some(expected),
+                "Incorrect computed font size for {input:?} \
+             with root size {root_size}px"
+            );
+        }
+    }
+
+    #[test]
+    fn test_font_size_resolution_overflow() {
+        let cases = [
+            SpecifiedFontSize::Length(SpecifiedLength::Em(f32::MAX)),
+            SpecifiedFontSize::Percentage(f32::MAX),
+        ];
+
+        for specified in cases {
+            assert_eq!(
+                resolve_font_size(specified, 16.0, 0.0),
+                None,
+                "Expected computed font size overflow: {specified:?}"
+            );
+        }
     }
 
     #[test]

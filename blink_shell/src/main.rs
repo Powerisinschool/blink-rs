@@ -58,10 +58,7 @@ fn main() {
     let mut ctx = LayoutContext {
         dom: &output_dom,
         style_cache: &style_cache, // Initialize StyleCache with the number of nodes in the DOM
-        text_measurer: &FontdueMeasurer {
-            font: font.clone(),
-            font_size,
-        },
+        text_measurer: &FontdueMeasurer { font: font.clone() },
     };
     let arena = ctx.build_layout_tree(initial_space);
 

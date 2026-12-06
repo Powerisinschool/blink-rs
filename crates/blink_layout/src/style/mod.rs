@@ -114,6 +114,31 @@ mod tests {
         StyleContext::new(dom, stylesheet, table, interner)
     }
 
+    fn compute_parent_child_styles(
+        parent_tag: &str,
+        child_tag: &str,
+        css: &str,
+    ) -> (DomNodeId, DomNodeId, StyleCache) {
+        let mut dom = Dom::new();
+        let root = dom.add_element(0, None);
+        let parent = dom.add_element(get_tag_index(parent_tag), None);
+        let child = dom.add_element(get_tag_index(child_tag), None);
+
+        dom.set_parent(child, parent).expect("Failed to set parent");
+        dom.set_first_child(parent, Some(child))
+            .expect("Failed to set first child");
+        dom.set_parent(parent, root).expect("Failed to set parent");
+        dom.set_first_child(root, Some(parent))
+            .expect("Failed to set first child");
+
+        let mut stylesheet = CSSStyleSheet::new();
+        parse_css_into_stylesheet(css, &mut stylesheet);
+
+        let ctx = make_test_ctx(&dom, &stylesheet);
+        let style_cache = ctx.compute_styles(root, None);
+        (parent, child, style_cache)
+    }
+
     #[test]
     fn compute_style_for_element() {
         let mut dom = Dom::new();
@@ -135,23 +160,57 @@ mod tests {
     }
 
     #[test]
-    fn computes_styles_for_descendants() {
+    fn computes_absolute_font_size() {
         let mut dom = Dom::new();
 
-        let parent = dom.add_element(get_tag_index("div"), None);
-        let child = dom.add_element(get_tag_index("span"), None);
+        dom.ensure_tag_registered(DIV_TAG_INDEX);
 
-        dom.set_parent(child, parent).unwrap();
-        dom.set_first_child(parent, Some(child)).unwrap();
+        let div_attrs = vec![make_attr("id", "main")].into_boxed_slice();
+        let div_node = dom.add_element(DIV_TAG_INDEX, Some(div_attrs));
+
+        let mut stylesheet = CSSStyleSheet::new();
+        parse_css_into_stylesheet("div { font-size: 24px; }", &mut stylesheet);
+
+        let ctx = make_test_ctx(&dom, &stylesheet);
+        let style_cache = ctx.compute_styles(div_node, None);
+
+        let computed_style = style_cache.get_for_node(div_node).unwrap();
+        assert_eq!(computed_style.font.size, 24.0);
+    }
+
+    #[test]
+    fn preserves_valid_font_size_when_invalid_value_is_applied() {
+        let mut dom = Dom::new();
+
+        dom.ensure_tag_registered(DIV_TAG_INDEX);
+
+        let div_attrs = vec![make_attr("id", "main")].into_boxed_slice();
+        let div_node = dom.add_element(DIV_TAG_INDEX, Some(div_attrs));
 
         let mut stylesheet = CSSStyleSheet::new();
         parse_css_into_stylesheet(
-            "div { width: 200px; } span { width: 100px; }",
+            r#"
+            div {
+              font-size: 24px;
+              font-size: -10px;
+            }"#,
             &mut stylesheet,
         );
 
         let ctx = make_test_ctx(&dom, &stylesheet);
-        let style_cache = ctx.compute_styles(parent, None);
+        let style_cache = ctx.compute_styles(div_node, None);
+
+        let computed_style = style_cache.get_for_node(div_node).unwrap();
+        assert_eq!(computed_style.font.size, 24.0);
+    }
+
+    #[test]
+    fn computes_styles_for_descendants() {
+        let (parent, child, style_cache) = compute_parent_child_styles(
+            "div",
+            "span",
+            "div { width: 200px; } span { width: 100px; }",
+        );
 
         assert_eq!(style_cache.get_for_node(parent).unwrap().width, Some(200.0));
         assert_eq!(style_cache.get_for_node(child).unwrap().width, Some(100.0));
@@ -159,31 +218,11 @@ mod tests {
 
     #[test]
     fn inherits_from_parent() {
-        let mut dom = Dom::new();
-
-        let root = dom.add_element(0, None);
-
-        let parent_attrs = vec![make_attr("id", "parent")].into_boxed_slice();
-        let parent = dom.add_element(get_tag_index("div"), Some(parent_attrs));
-
-        let child_attrs = vec![make_attr("id", "child")].into_boxed_slice();
-        let child = dom.add_element(get_tag_index("div"), Some(child_attrs));
-
-        dom.set_parent(child, parent).expect("Failed to set parent");
-        dom.set_first_child(parent, Some(child))
-            .expect("Failed to set first child");
-        dom.set_parent(parent, root).expect("Failed to set parent");
-        dom.set_first_child(root, Some(parent))
-            .expect("Failed to set first child");
-
-        let mut stylesheet = CSSStyleSheet::new();
-        parse_css_into_stylesheet(
-            "#parent { width: 300px; height: 50px; } #child { width: 50px; all: inherit; height: 150px; }",
-            &mut stylesheet,
+        let (parent, child, style_cache) = compute_parent_child_styles(
+            "div",
+            "span",
+            "div { width: 300px; height: 50px; } span { width: 50px; all: inherit; height: 150px; }",
         );
-
-        let ctx = make_test_ctx(&dom, &stylesheet);
-        let style_cache = ctx.compute_styles(root, None);
 
         assert_eq!(style_cache.get_for_node(parent).unwrap().width, Some(300.0));
         assert_eq!(style_cache.get_for_node(parent).unwrap().height, Some(50.0));
@@ -193,25 +232,8 @@ mod tests {
 
     #[test]
     fn inherits_color_by_default() {
-        let mut dom = Dom::new();
-
-        let root = dom.add_element(0, None);
-        let parent_attrs = vec![make_attr("id", "parent")].into_boxed_slice();
-        let parent = dom.add_element(get_tag_index("div"), Some(parent_attrs));
-        let child = dom.add_element(get_tag_index("div"), None);
-
-        dom.set_parent(child, parent).expect("Failed to set parent");
-        dom.set_first_child(parent, Some(child))
-            .expect("Failed to set first child");
-        dom.set_parent(parent, root).expect("Failed to set parent");
-        dom.set_first_child(root, Some(parent))
-            .expect("Failed to set first child");
-
-        let mut stylesheet = CSSStyleSheet::new();
-        parse_css_into_stylesheet("div#parent { color: red; }", &mut stylesheet);
-
-        let ctx = make_test_ctx(&dom, &stylesheet);
-        let style_cache = ctx.compute_styles(root, None);
+        let (parent, child, style_cache) =
+            compute_parent_child_styles("div", "span", "div { color: red; }");
 
         let expected_color = Color::new(255, 0, 0, 255);
 
@@ -223,6 +245,397 @@ mod tests {
             style_cache.get_for_node(child).unwrap().color,
             expected_color
         );
+    }
+
+    #[test]
+    fn inherits_font_size_by_default() {
+        let (parent, child, style_cache) =
+            compute_parent_child_styles("div", "span", "div { font-size: 32px; }");
+
+        assert_eq!(style_cache.get_for_node(parent).unwrap().font.size, 32.0);
+        assert_eq!(style_cache.get_for_node(child).unwrap().font.size, 32.0);
+    }
+
+    #[test]
+    fn font_size_declaration_overrides_parent() {
+        let (parent, child, style_cache) = compute_parent_child_styles(
+            "div",
+            "span",
+            r#"div { font-size: 32px; } span { font-size: 20px; }"#,
+        );
+
+        assert_eq!(style_cache.get_for_node(parent).unwrap().font.size, 32.0);
+        assert_eq!(style_cache.get_for_node(child).unwrap().font.size, 20.0);
+    }
+
+    #[test]
+    fn font_size_invalid_declaration_retains_inheritance() {
+        let (parent, child, style_cache) = compute_parent_child_styles(
+            "div",
+            "span",
+            r#" div { font-size: 32px; } span { font-size: -20px; }"#,
+        );
+
+        assert_eq!(style_cache.get_for_node(parent).unwrap().font.size, 32.0);
+        assert_eq!(style_cache.get_for_node(child).unwrap().font.size, 32.0);
+    }
+
+    #[test]
+    fn font_size_explicit_inherit() {
+        let (parent, child, style_cache) = compute_parent_child_styles(
+            "div",
+            "span",
+            r#" div { font-size: 32px; } span { font-size: 20px; font-size: inherit; }"#,
+        );
+
+        assert_eq!(style_cache.get_for_node(parent).unwrap().font.size, 32.0);
+        assert_eq!(style_cache.get_for_node(child).unwrap().font.size, 32.0);
+    }
+
+    #[test]
+    fn font_size_initial() {
+        let (parent, child, style_cache) = compute_parent_child_styles(
+            "div",
+            "span",
+            r#"
+            div {
+              font-size: 32px;
+            }
+
+            span {
+              font-size: initial;
+            }"#,
+        );
+
+        assert_eq!(style_cache.get_for_node(parent).unwrap().font.size, 32.0);
+        assert_eq!(style_cache.get_for_node(child).unwrap().font.size, 16.0);
+    }
+
+    #[test]
+    fn font_size_unset() {
+        let (parent, child, style_cache) = compute_parent_child_styles(
+            "div",
+            "span",
+            r#"
+            div {
+              font-size: 32px;
+            }
+
+            span {
+              font-size: 20px;
+              font-size: unset;
+            }"#,
+        );
+
+        assert_eq!(style_cache.get_for_node(parent).unwrap().font.size, 32.0);
+        assert_eq!(style_cache.get_for_node(child).unwrap().font.size, 32.0);
+    }
+
+    #[test]
+    fn all_initial_resets_typography() {
+        let (parent, child, style_cache) = compute_parent_child_styles(
+            "div",
+            "span",
+            r#"
+            div {
+              font-size: 32px;
+            }
+
+            span {
+              all: initial;
+            }"#,
+        );
+
+        assert_eq!(style_cache.get_for_node(parent).unwrap().font.size, 32.0);
+        assert_eq!(style_cache.get_for_node(child).unwrap().font.size, 16.0);
+    }
+
+    #[test]
+    fn all_unset_resets_non_inherited_properties() {
+        let (_, child, style_cache) = compute_parent_child_styles(
+            "div",
+            "span",
+            r#"
+            div {
+                font-size: 32px;
+                color: red;
+                width: 300px;
+            }
+
+            span {
+                font-size: 20px;
+                color: blue;
+                width: 100px;
+                padding: 20px;
+
+                all: unset;
+            }"#,
+        );
+
+        assert_eq!(style_cache.get_for_node(child).unwrap().font.size, 32.0);
+        assert_eq!(
+            style_cache.get_for_node(child).unwrap().color,
+            Color::new(255, 0, 0, 255)
+        );
+        assert_eq!(style_cache.get_for_node(child).unwrap().width, None);
+        assert_eq!(
+            style_cache.get_for_node(child).unwrap().padding,
+            EdgeSizes::default()
+        );
+    }
+
+    #[test]
+    fn computes_font_size_absolute_units() {
+        let cases = [
+            ("24px", 24.0),
+            ("18pt", 24.0),
+            ("1.5pc", 24.0),
+            ("0.25in", 24.0),
+            ("0.635cm", 24.0),
+            ("6.35mm", 24.0),
+            ("25.4Q", 24.0),
+        ];
+
+        for (input, expected) in cases {
+            let mut dom = Dom::new();
+            dom.ensure_tag_registered(DIV_TAG_INDEX);
+            let div_node = dom.add_element(DIV_TAG_INDEX, None);
+
+            let mut stylesheet = CSSStyleSheet::new();
+            let css = format!("div {{ font-size: {input}; }}");
+            parse_css_into_stylesheet(&css, &mut stylesheet);
+
+            let ctx = make_test_ctx(&dom, &stylesheet);
+            let style_cache = ctx.compute_styles(div_node, None);
+
+            let computed_style = style_cache.get_for_node(div_node).unwrap();
+            assert!(
+                (computed_style.font.size - expected).abs() < 1e-4,
+                "Expected font-size for '{input}' to be {expected}, got {}",
+                computed_style.font.size
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_negative_font_size_before_quantization() {
+        let cases = ["-0.001px", "-0.0001cm"];
+
+        for invalid_value in cases {
+            let mut dom = Dom::new();
+            dom.ensure_tag_registered(DIV_TAG_INDEX);
+
+            let div_attrs = vec![make_attr("id", "main")].into_boxed_slice();
+            let div_node = dom.add_element(DIV_TAG_INDEX, Some(div_attrs));
+
+            let mut stylesheet = CSSStyleSheet::new();
+            let css = format!(
+                r#"
+                div {{
+                    font-size: 24px;
+                    font-size: {invalid_value};
+                }}"#
+            );
+            parse_css_into_stylesheet(&css, &mut stylesheet);
+
+            let ctx = make_test_ctx(&dom, &stylesheet);
+            let style_cache = ctx.compute_styles(div_node, None);
+
+            let computed_style = style_cache.get_for_node(div_node).unwrap();
+            assert_eq!(
+                computed_style.font.size, 24.0,
+                "Expected '{invalid_value}' to be rejected and preserve 24.0"
+            );
+        }
+    }
+
+    #[test]
+    fn preserves_inherited_font_size_when_invalid_subpixel_value_is_applied() {
+        let (parent, child, style_cache) = compute_parent_child_styles(
+            "div",
+            "span",
+            r#"
+            div {
+                font-size: 18pt;
+            }
+
+            span {
+                font-size: -0.001px;
+            }"#,
+        );
+
+        assert_eq!(style_cache.get_for_node(parent).unwrap().font.size, 24.0);
+        assert_eq!(style_cache.get_for_node(child).unwrap().font.size, 24.0);
+    }
+
+    #[test]
+    fn computes_font_size_em() {
+        let (parent, child, style_cache) = compute_parent_child_styles(
+            "div",
+            "span",
+            r#"
+            div {
+                font-size: 20px;
+            }
+
+            span {
+                font-size: 2em;
+            }"#,
+        );
+
+        assert_eq!(style_cache.get_for_node(parent).unwrap().font.size, 20.0);
+        assert_eq!(style_cache.get_for_node(child).unwrap().font.size, 40.0);
+    }
+
+    #[test]
+    fn computes_font_size_percentage() {
+        let (parent, child, style_cache) = compute_parent_child_styles(
+            "div",
+            "span",
+            r#"
+            div {
+                font-size: 20px;
+            }
+
+            span {
+                font-size: 150%;
+            }"#,
+        );
+
+        assert_eq!(style_cache.get_for_node(parent).unwrap().font.size, 20.0);
+        assert_eq!(style_cache.get_for_node(child).unwrap().font.size, 30.0);
+    }
+
+    #[test]
+    fn relative_font_size_uses_parent_not_previous_declaration() {
+        let cases = [
+            ("30px", "2em", 40.0),
+            ("2em", "3em", 60.0),
+            ("30px", "150%", 30.0),
+            ("200%", "150%", 30.0),
+            ("2em", "150%", 30.0),
+            ("150%", "2em", 40.0),
+        ];
+
+        for (first, second, expected) in cases {
+            let css = format!(
+                r#"
+                div {{
+                    font-size: 20px;
+                }}
+
+                span {{
+                    font-size: {first};
+                    font-size: {second};
+                }}
+                "#
+            );
+
+            let (parent, child, style_cache) = compute_parent_child_styles("div", "span", &css);
+
+            assert_eq!(style_cache.get_for_node(parent).unwrap().font.size, 20.0);
+
+            assert_eq!(
+                style_cache.get_for_node(child).unwrap().font.size,
+                expected,
+                "Incorrect resolution for {first} followed by {second}"
+            );
+        }
+    }
+
+    #[test]
+    fn relative_font_size_without_parent_uses_initial() {
+        let cases = [("2em", 32.0), ("150%", 24.0), ("50%", 8.0)];
+
+        for (input, expected) in cases {
+            let css = format!("div {{ font-size: {input}; }}");
+
+            let (parent, _, style_cache) = compute_parent_child_styles("div", "span", &css);
+
+            assert_eq!(
+                style_cache.get_for_node(parent).unwrap().font.size,
+                expected,
+                "Incorrect initial-relative font size for {input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn font_size_resolution_overflow_preserves_valid_size() {
+        let cases = ["1e38em", "1e40%"];
+
+        for input in cases {
+            let css = format!(
+                r#"
+            div {{
+                font-size: 20px;
+            }}
+
+            span {{
+                font-size: 24px;
+                font-size: {input};
+            }}
+            "#
+            );
+
+            let (_, child, style_cache) = compute_parent_child_styles("div", "span", &css);
+
+            assert_eq!(
+                style_cache.get_for_node(child).unwrap().font.size,
+                24.0,
+                "Overflowing font size should not replace \
+             the previous valid value: {input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn computes_font_size_rem() {
+        let mut dom = Dom::new();
+
+        let vroot = dom.add_element(0, None);
+        dom.set_virtual_root(vroot)
+            .expect("Failed to set virtual root");
+
+        let html = dom.add_element(get_tag_index("html"), None);
+        let body = dom.add_element(get_tag_index("body"), None);
+        let span = dom.add_element(get_tag_index("span"), None);
+
+        dom.set_parent(html, vroot).expect("Failed to set parent");
+        dom.set_first_child(vroot, Some(html))
+            .expect("Failed to set first child");
+
+        dom.set_parent(body, html).expect("Failed to set parent");
+        dom.set_first_child(html, Some(body))
+            .expect("Failed to set first child");
+
+        dom.set_parent(span, body).expect("Failed to set parent");
+        dom.set_first_child(body, Some(span))
+            .expect("Failed to set first child");
+
+        let mut stylesheet = CSSStyleSheet::new();
+        let css = r#"
+            :root {
+                font-size: 30px;
+                font-size: 2rem;
+            }
+
+            body {
+                font-size: 20px;
+            }
+
+            span {
+                font-size: 2rem;
+            }
+        "#;
+        parse_css_into_stylesheet(css, &mut stylesheet);
+
+        let ctx = make_test_ctx(&dom, &stylesheet);
+        let style_cache = ctx.compute_styles(vroot, None);
+
+        assert_eq!(style_cache.get_for_node(html).unwrap().font.size, 32.0);
+        assert_eq!(style_cache.get_for_node(body).unwrap().font.size, 20.0);
+        assert_eq!(style_cache.get_for_node(span).unwrap().font.size, 64.0);
     }
 
     #[test]
@@ -249,13 +662,6 @@ mod tests {
         let mut prop_interner = PropInterner::new();
         let custom_prop_table = CustomPropTable::build(root, &dom, &stylesheet, &mut prop_interner);
 
-        // DIAGNOSTIC — prints what actually got captured
-        // eprintln!("interner.is_empty() = {}", prop_interner.is_empty());
-        // eprintln!("table.props[0] = {:?}", custom_prop_table.props[0]);
-        // eprintln!("table.props[1] = {:?}", custom_prop_table.props[1]);
-        // eprintln!("table.props[2] = {:?}", custom_prop_table.props[2]);
-        // eprintln!("table.parent = {:?}", custom_prop_table.parent);
-
         let ctx = StyleContext::new(&dom, &stylesheet, &custom_prop_table, &prop_interner);
         let style_cache = ctx.compute_styles(root, None);
 
@@ -264,29 +670,11 @@ mod tests {
 
     #[test]
     fn initial_color_is_opaque_black() {
-        let mut dom = Dom::new();
-
-        let root = dom.add_element(0, None);
-        let parent_attrs = vec![make_attr("id", "parent")].into_boxed_slice();
-        let parent = dom.add_element(get_tag_index("div"), Some(parent_attrs));
-        let child_attrs = vec![make_attr("id", "child")].into_boxed_slice();
-        let child = dom.add_element(get_tag_index("div"), Some(child_attrs));
-
-        dom.set_parent(child, parent).expect("Failed to set parent");
-        dom.set_first_child(parent, Some(child))
-            .expect("Failed to set first child");
-        dom.set_parent(parent, root).expect("Failed to set parent");
-        dom.set_first_child(root, Some(parent))
-            .expect("Failed to set first child");
-
-        let mut stylesheet = CSSStyleSheet::new();
-        parse_css_into_stylesheet(
-            "div#parent { color: red; } div#child { color: initial; }",
-            &mut stylesheet,
+        let (parent, child, style_cache) = compute_parent_child_styles(
+            "div",
+            "span",
+            "div { color: red; } span { color: initial; }",
         );
-
-        let ctx = make_test_ctx(&dom, &stylesheet);
-        let style_cache = ctx.compute_styles(root, None);
 
         assert_eq!(
             style_cache.get_for_node(parent).unwrap().color,
@@ -297,29 +685,11 @@ mod tests {
 
     #[test]
     fn currentcolor_on_color_inherits() {
-        let mut dom = Dom::new();
-
-        let root = dom.add_element(0, None);
-        let parent_attrs = vec![make_attr("id", "parent")].into_boxed_slice();
-        let parent = dom.add_element(get_tag_index("div"), Some(parent_attrs));
-        let child_attrs = vec![make_attr("id", "child")].into_boxed_slice();
-        let child = dom.add_element(get_tag_index("div"), Some(child_attrs));
-
-        dom.set_parent(child, parent).expect("Failed to set parent");
-        dom.set_first_child(parent, Some(child))
-            .expect("Failed to set first child");
-        dom.set_parent(parent, root).expect("Failed to set parent");
-        dom.set_first_child(root, Some(parent))
-            .expect("Failed to set first child");
-
-        let mut stylesheet = CSSStyleSheet::new();
-        parse_css_into_stylesheet(
-            "div#parent { color: red; } div#child { color: currentcolor; }",
-            &mut stylesheet,
+        let (parent, child, style_cache) = compute_parent_child_styles(
+            "div",
+            "span",
+            "div { color: red; } span { color: currentcolor; }",
         );
-
-        let ctx = make_test_ctx(&dom, &stylesheet);
-        let style_cache = ctx.compute_styles(root, None);
 
         let expected_color = Color::new(255, 0, 0, 255);
 
@@ -335,29 +705,11 @@ mod tests {
 
     #[test]
     fn invalid_color_keeps_inherited() {
-        let mut dom = Dom::new();
-
-        let root = dom.add_element(0, None);
-        let parent_attrs = vec![make_attr("id", "parent")].into_boxed_slice();
-        let parent = dom.add_element(get_tag_index("div"), Some(parent_attrs));
-        let child_attrs = vec![make_attr("id", "child")].into_boxed_slice();
-        let child = dom.add_element(get_tag_index("div"), Some(child_attrs));
-
-        dom.set_parent(child, parent).expect("Failed to set parent");
-        dom.set_first_child(parent, Some(child))
-            .expect("Failed to set first child");
-        dom.set_parent(parent, root).expect("Failed to set parent");
-        dom.set_first_child(root, Some(parent))
-            .expect("Failed to set first child");
-
-        let mut stylesheet = CSSStyleSheet::new();
-        parse_css_into_stylesheet(
-            "div#parent { color: red; } div#child { color: invalid; }",
-            &mut stylesheet,
+        let (parent, child, style_cache) = compute_parent_child_styles(
+            "div",
+            "span",
+            "div { color: red; } span { color: invalid; }",
         );
-
-        let ctx = make_test_ctx(&dom, &stylesheet);
-        let style_cache = ctx.compute_styles(root, None);
 
         let expected_color = Color::new(255, 0, 0, 255);
 
@@ -373,38 +725,20 @@ mod tests {
 
     #[test]
     fn border_color_inherit_copies_specified_keyword() {
-        let mut dom = Dom::new();
-
-        let root = dom.add_element(0, None);
-        let parent_attrs = vec![make_attr("id", "parent")].into_boxed_slice();
-        let parent = dom.add_element(get_tag_index("div"), Some(parent_attrs));
-        let child_attrs = vec![make_attr("id", "child")].into_boxed_slice();
-        let child = dom.add_element(get_tag_index("div"), Some(child_attrs));
-
-        dom.set_parent(child, parent).expect("Failed to set parent");
-        dom.set_first_child(parent, Some(child))
-            .expect("Failed to set first child");
-        dom.set_parent(parent, root).expect("Failed to set parent");
-        dom.set_first_child(root, Some(parent))
-            .expect("Failed to set first child");
-
-        let mut stylesheet = CSSStyleSheet::new();
-        parse_css_into_stylesheet(
+        let (_parent, child, style_cache) = compute_parent_child_styles(
+            "div",
+            "span",
             r#"
-            div#parent {
+            div {
               border: 1px solid currentcolor;
               color: red;
             }
-            div#child {
+            span {
               border: 1px solid;
               border-color: inherit;
               color: green;
             }"#,
-            &mut stylesheet,
         );
-
-        let ctx = make_test_ctx(&dom, &stylesheet);
-        let style_cache = ctx.compute_styles(root, None);
 
         assert_eq!(
             style_cache.get_for_node(child).unwrap().border.top.color,
@@ -414,29 +748,11 @@ mod tests {
 
     #[test]
     fn unset_resets_non_inherited_property() {
-        let mut dom = Dom::new();
-
-        let root = dom.add_element(0, None);
-        let parent_attrs = vec![make_attr("id", "parent")].into_boxed_slice();
-        let parent = dom.add_element(get_tag_index("div"), Some(parent_attrs));
-        let child_attrs = vec![make_attr("id", "child")].into_boxed_slice();
-        let child = dom.add_element(get_tag_index("div"), Some(child_attrs));
-
-        dom.set_parent(child, parent).expect("Failed to set parent");
-        dom.set_first_child(parent, Some(child))
-            .expect("Failed to set first child");
-        dom.set_parent(parent, root).expect("Failed to set parent");
-        dom.set_first_child(root, Some(parent))
-            .expect("Failed to set first child");
-
-        let mut stylesheet = CSSStyleSheet::new();
-        parse_css_into_stylesheet(
-            "div#parent { width: 100px; } div#child { width: unset; }",
-            &mut stylesheet,
+        let (parent, child, style_cache) = compute_parent_child_styles(
+            "div",
+            "span",
+            "div { width: 100px; } span { width: 200px; width: unset; }",
         );
-
-        let ctx = make_test_ctx(&dom, &stylesheet);
-        let style_cache = ctx.compute_styles(root, None);
 
         assert_eq!(style_cache.get_for_node(parent).unwrap().width, Some(100.0));
         assert_eq!(style_cache.get_for_node(child).unwrap().width, None);
@@ -597,22 +913,11 @@ mod tests {
 
     #[test]
     fn computes_styles_for_descendants_of_display_none() {
-        let mut dom = Dom::new();
-
-        let parent = dom.add_element(get_tag_index("div"), None);
-        let child = dom.add_element(get_tag_index("span"), None);
-
-        dom.set_parent(child, parent).unwrap();
-        dom.set_first_child(parent, Some(child)).unwrap();
-
-        let mut stylesheet = CSSStyleSheet::new();
-        parse_css_into_stylesheet(
+        let (parent, child, style_cache) = compute_parent_child_styles(
+            "div",
+            "span",
             "div { display: none; } span { width: 100px; }",
-            &mut stylesheet,
         );
-
-        let ctx = make_test_ctx(&dom, &stylesheet);
-        let style_cache = ctx.compute_styles(parent, None);
 
         assert_eq!(
             style_cache.get_for_node(parent).unwrap().display,
