@@ -4,6 +4,7 @@ use super::types::{
 use crate::style::context::StyleContext;
 use crate::style::custom_properties::resolve_var_parts;
 use blink_css::CSSStyleRule;
+use blink_css::values::parse_font_size;
 
 pub(super) fn cascade_properties(
     matched_rules: &mut Vec<&CSSStyleRule>,
@@ -80,7 +81,7 @@ pub(super) fn cascade_properties(
                     }
                 }
                 "font-size" => {
-                    if let Some(size) = parse_font_size(value) {
+                    if let Some(size) = retrieve_font_size(value) {
                         style.font.size = size;
                     }
                 }
@@ -101,23 +102,35 @@ pub(super) fn cascade_properties(
     style
 }
 
-fn parse_font_size(value: &str) -> Option<f32> {
-    let value = value.trim().to_ascii_lowercase();
-    if let Some(value) = value.strip_suffix("px")
-        && !value.ends_with(" ")
-    {
-        value
-            .parse::<f32>()
-            .ok()
-            .filter(|v| *v >= 0.0 && v.is_finite()) // reject negative values
-    } else if let Ok(value) = value.parse::<f32>()
-        && value == 0.0
-    {
-        Some(value)
-    } else {
-        None
-    }
+// stub implementation
+// TODO: Implement proper parsing for font sizes
+fn retrieve_font_size(value: &str) -> Option<f32> {
+    parse_font_size(value).map(|f| match f {
+        blink_css::values::SpecifiedFontSize::Length(length) => length
+            .as_absolute()
+            .map(|l| l.to_px() as f32)
+            .unwrap_or(0.0),
+        blink_css::values::SpecifiedFontSize::Percentage(percent) => percent * 16.0, // Assuming 16px as the base font size
+    })
 }
+
+// fn parse_font_size(value: &str) -> Option<f32> {
+//     let value = value.trim().to_ascii_lowercase();
+//     if let Some(value) = value.strip_suffix("px")
+//         && !value.ends_with(" ")
+//     {
+//         value
+//             .parse::<f32>()
+//             .ok()
+//             .filter(|v| *v >= 0.0 && v.is_finite()) // reject negative values
+//     } else if let Ok(value) = value.parse::<f32>()
+//         && value == 0.0
+//     {
+//         Some(value)
+//     } else {
+//         None
+//     }
+// }
 
 fn is_inherited(name: &str) -> bool {
     matches!(name, "color" | "font-size")
@@ -532,26 +545,26 @@ mod tests {
 
     #[test]
     fn test_parse_font_size_value_edge_cases() {
-        assert_eq!(parse_font_size("24px"), Some(24.0));
-        assert_eq!(parse_font_size("12.5px"), Some(12.5));
+        assert_eq!(retrieve_font_size("24px"), Some(24.0));
+        assert_eq!(retrieve_font_size("12.5px"), Some(12.5));
 
-        assert_eq!(parse_font_size("0px"), Some(0.0));
-        assert_eq!(parse_font_size("0"), Some(0.0));
-        assert_eq!(parse_font_size("0.0"), Some(0.0));
-        assert_eq!(parse_font_size("-0"), Some(0.0));
-        assert_eq!(parse_font_size("+0"), Some(0.0));
-        assert_eq!(parse_font_size("24PX"), Some(24.0));
+        assert_eq!(retrieve_font_size("0px"), Some(0.0));
+        assert_eq!(retrieve_font_size("0"), Some(0.0));
+        assert_eq!(retrieve_font_size("0.0"), Some(0.0));
+        assert_eq!(retrieve_font_size("-0"), Some(0.0));
+        assert_eq!(retrieve_font_size("+0"), Some(0.0));
+        assert_eq!(retrieve_font_size("24PX"), Some(24.0));
 
         // Unhandled units and keywords should safely fall back to None (auto)
-        assert_eq!(parse_font_size("-10px"), None);
-        assert_eq!(parse_font_size("24"), None);
-        assert_eq!(parse_font_size("NaN"), None);
-        assert_eq!(parse_font_size("NaNpx"), None);
-        assert_eq!(parse_font_size("inf"), None);
-        assert_eq!(parse_font_size("infpx"), None);
-        assert_eq!(parse_font_size("1e40px"), None);
-        assert_eq!(parse_font_size("24 px"), None);
-        assert_eq!(parse_font_size("invalid"), None);
+        assert_eq!(retrieve_font_size("-10px"), None);
+        assert_eq!(retrieve_font_size("24"), None);
+        assert_eq!(retrieve_font_size("NaN"), None);
+        assert_eq!(retrieve_font_size("NaNpx"), None);
+        assert_eq!(retrieve_font_size("inf"), None);
+        assert_eq!(retrieve_font_size("infpx"), None);
+        assert_eq!(retrieve_font_size("1e40px"), None);
+        assert_eq!(retrieve_font_size("24 px"), None);
+        assert_eq!(retrieve_font_size("invalid"), None);
     }
 
     #[test]

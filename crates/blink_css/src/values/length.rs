@@ -1,60 +1,78 @@
-use crate::values::types::AbsoluteLengthUnit;
+use crate::values::types::{
+    AbsoluteLengthUnit, AllowedNumericRange, RelativeLengthUnit, SpecifiedLength,
+};
 use blink_core::units::AppUnit;
-use cssparser::{Parser, Token};
+use cssparser::{ParseError, Parser, Token};
 use std::str::FromStr;
 
-pub enum AllowedNumericRange {
-    Any,
-    NonNegative,
-}
-
-/// Parses a CSS <length> value and returns the corresponding AppUnit if valid, or None if invalid.
+/// Convenience wrapper for parsing a CSS <length> value and returning the
+/// corresponding AppUnit if valid, or None if invalid.
 pub fn parse_absolute_length(value: &str) -> Option<AppUnit> {
-    let mut parser = Parser::new(value);
-
-    let length = parse_absolute_length_token(&mut parser, AllowedNumericRange::Any)?;
-    parser.expect_exhausted().ok()?;
-
-    Some(length)
+    parse_length(value, AllowedNumericRange::Any)?.as_absolute()
 }
 
-/// Parses a CSS <length> value and returns the corresponding AppUnit if valid *and non-negative*,
-/// or None if invalid or negative.
+/// Convenience wrapper for parsing a CSS <length> value and returning the
+/// corresponding AppUnit if valid and non-negative, or None if invalid or negative.
 pub fn parse_non_negative_absolute_length(value: &str) -> Option<AppUnit> {
+    parse_length(value, AllowedNumericRange::NonNegative)?.as_absolute()
+}
+
+/// General entry point for parsing a CSS <length> value (relative or absolute)
+/// Returns a corresponding SpecifiedLength if valid, or None if invalid.
+pub fn parse_length(value: &str, range: AllowedNumericRange) -> Option<SpecifiedLength> {
     let mut parser = Parser::new(value);
 
-    let length = parse_absolute_length_token(&mut parser, AllowedNumericRange::NonNegative)?;
+    let length = parse_length_token(&mut parser, range).ok()?;
     parser.expect_exhausted().ok()?;
 
     Some(length)
 }
 
-fn parse_absolute_length_token(
-    parser: &mut Parser<'_>,
-    range: AllowedNumericRange,
-) -> Option<AppUnit> {
-    let min_value = match range {
-        AllowedNumericRange::Any => f64::NEG_INFINITY,
-        AllowedNumericRange::NonNegative => 0.0,
-    };
+#[derive(Clone, Debug, PartialEq)]
+pub enum LengthParseError<'a> {
+    OutOfRange,
+    InvalidAbsoluteValue,
+    InvalidUnit,
+    UnexpectedToken(Token<'a>),
+}
 
-    match parser.next().ok()? {
+pub(super) fn parse_length_token<'a>(
+    parser: &mut Parser<'a>,
+    range: AllowedNumericRange,
+) -> Result<SpecifiedLength, ParseError<LengthParseError<'a>>> {
+    match parser.next()? {
         Token::Dimension { value, unit, .. } => {
-            let unit = AbsoluteLengthUnit::from_str(unit).ok()?;
-            let px_value = (*value as f64) * unit.px_per_unit();
-            if px_value < min_value {
-                return None;
+            if !range.allows(*value) {
+                Err(ParseError::custom(LengthParseError::OutOfRange))
+            } else if let Ok(unit) = AbsoluteLengthUnit::from_str(unit) {
+                unit.to_app_units(*value)
+                    .map(SpecifiedLength::Absolute)
+                    .ok_or(ParseError::custom(LengthParseError::InvalidAbsoluteValue))
+            } else if let Ok(unit) = RelativeLengthUnit::from_str(unit) {
+                let length = match unit {
+                    RelativeLengthUnit::Em => SpecifiedLength::Em(*value),
+                    RelativeLengthUnit::Rem => SpecifiedLength::Rem(*value),
+                };
+                Ok(length)
+            } else {
+                Err(ParseError::custom(LengthParseError::InvalidUnit))
             }
-            AppUnit::from_px(px_value)
         }
-        Token::Number { value, .. } if *value == 0.0 => Some(AppUnit::ZERO),
-        _ => None,
+        Token::Number { value, .. } if *value == 0.0 => {
+            Ok(SpecifiedLength::Absolute(AppUnit::ZERO))
+        }
+        token => Err(ParseError::custom(LengthParseError::UnexpectedToken(
+            token.clone(),
+        ))),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::values::AllowedNumericRange::{Any, NonNegative};
+    use crate::values::SpecifiedLength::{Em, Rem};
+    use cssparser::ParseErrorKind;
 
     #[test]
     fn test_absolute_length_units() {
@@ -212,6 +230,82 @@ mod tests {
     }
 
     #[test]
+    fn test_relative_lengths() {
+        let cases = [
+            ("2em", Em(2.0)),
+            ("1.5REM", Rem(1.5)),
+            ("-2em", Em(-2.0)),
+            ("-2rem", Rem(-2.0)),
+            ("2em", Em(2.0)),
+            ("0em", Em(0.0)),
+            ("0rem", Rem(0.0)),
+        ];
+
+        for (input, expected) in cases {
+            assert_eq!(
+                parse_length(input, AllowedNumericRange::Any),
+                Some(expected),
+                "Incorrect conversion for input: {}",
+                input
+            );
+        }
+    }
+    #[test]
+    fn test_invalid_non_negative_lengths() {
+        let cases = ["-0.001px", "-2em", "-2rem"];
+
+        for input in cases {
+            assert!(
+                parse_length(input, AllowedNumericRange::NonNegative).is_none(),
+                "Unexpected valid non-negative length: {input:?}"
+            );
+        }
+    }
+    #[test]
+    fn test_invalid_general_lengths() {
+        let cases = ["1e40em", "1e40rem", "2em 3rem", "150%", "2vw"];
+
+        for input in cases {
+            assert!(
+                parse_length(input, AllowedNumericRange::Any).is_none(),
+                "Unexpected valid length: {input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_error_contract() {
+        let cases = [
+            ("-2em", NonNegative, LengthParseError::OutOfRange),
+            ("1e20px", Any, LengthParseError::InvalidAbsoluteValue),
+            ("2foo", Any, LengthParseError::InvalidUnit),
+            (
+                "150%",
+                Any,
+                LengthParseError::UnexpectedToken(Token::Percentage {
+                    has_sign: false,
+                    unit_value: 1.5,
+                    int_value: Some(150),
+                }),
+            ),
+            (
+                "auto",
+                Any,
+                LengthParseError::UnexpectedToken(Token::Ident("auto".into())),
+            ),
+        ];
+        for (input, range, expected) in cases {
+            let parser = &mut Parser::new(input);
+            assert_eq!(
+                parse_length_token(parser, range).err().map(|e| e.kind),
+                Some(ParseErrorKind::Custom(expected)),
+                "Incorrect error for input: {}",
+                input
+            );
+        }
+    }
+
+    #[test]
     fn test_scientific_notation() {
         let cases = [
             ("1e2px", 6000),
@@ -263,22 +357,40 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_absolute_length_token_is_composable() {
-        let input = "10px 2cm";
+    fn test_parse_length_token_is_composable() {
+        let input = "10px 2cm 1.5em 2rem";
         let mut parser = Parser::new(input);
 
         assert_eq!(
-            parse_absolute_length_token(&mut parser, AllowedNumericRange::Any).map(|au| au.raw()),
+            parse_length_token(&mut parser, AllowedNumericRange::Any)
+                .ok()
+                .and_then(|au| au.as_absolute())
+                .map(|au| au.raw()),
             Some(600),
             "Incorrect conversion for first token in input: {}",
             input
         );
         assert_eq!(
-            parse_absolute_length_token(&mut parser, AllowedNumericRange::Any).map(|au| au.raw()),
+            parse_length_token(&mut parser, AllowedNumericRange::Any)
+                .ok()
+                .and_then(|au| au.as_absolute())
+                .map(|au| au.raw()),
             Some(4535),
             "Incorrect conversion for second token in input: {}",
             input
         );
-        parser.expect_exhausted().ok();
+        assert_eq!(
+            parse_length_token(&mut parser, AllowedNumericRange::Any).ok(),
+            Some(SpecifiedLength::Em(1.5)),
+            "Incorrect conversion for third token in input: {}",
+            input
+        );
+        assert_eq!(
+            parse_length_token(&mut parser, AllowedNumericRange::Any).ok(),
+            Some(SpecifiedLength::Rem(2.0)),
+            "Incorrect conversion for fourth token in input: {}",
+            input
+        );
+        assert!(parser.expect_exhausted().is_ok());
     }
 }

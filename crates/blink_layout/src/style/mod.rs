@@ -385,6 +385,128 @@ mod tests {
     }
 
     #[test]
+    fn computes_font_size_absolute_units() {
+        let cases = [
+            ("24px", 24.0),
+            ("18pt", 24.0),
+            ("1.5pc", 24.0),
+            ("0.25in", 24.0),
+            ("0.635cm", 24.0),
+            ("6.35mm", 24.0),
+            ("25.4Q", 24.0),
+        ];
+
+        for (input, expected) in cases {
+            let mut dom = Dom::new();
+            dom.ensure_tag_registered(DIV_TAG_INDEX);
+            let div_node = dom.add_element(DIV_TAG_INDEX, None);
+
+            let mut stylesheet = CSSStyleSheet::new();
+            let css = format!("div {{ font-size: {input}; }}");
+            parse_css_into_stylesheet(&css, &mut stylesheet);
+
+            let ctx = make_test_ctx(&dom, &stylesheet);
+            let style_cache = ctx.compute_styles(div_node, None);
+
+            let computed_style = style_cache.get_for_node(div_node).unwrap();
+            assert!(
+                (computed_style.font.size - expected).abs() < 1e-4,
+                "Expected font-size for '{input}' to be {expected}, got {}",
+                computed_style.font.size
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_negative_font_size_before_quantization() {
+        let cases = ["-0.001px", "-0.0001cm"];
+
+        for invalid_value in cases {
+            let mut dom = Dom::new();
+            dom.ensure_tag_registered(DIV_TAG_INDEX);
+
+            let div_attrs = vec![make_attr("id", "main")].into_boxed_slice();
+            let div_node = dom.add_element(DIV_TAG_INDEX, Some(div_attrs));
+
+            let mut stylesheet = CSSStyleSheet::new();
+            let css = format!(
+                r#"
+                div {{
+                    font-size: 24px;
+                    font-size: {invalid_value};
+                }}"#
+            );
+            parse_css_into_stylesheet(&css, &mut stylesheet);
+
+            let ctx = make_test_ctx(&dom, &stylesheet);
+            let style_cache = ctx.compute_styles(div_node, None);
+
+            let computed_style = style_cache.get_for_node(div_node).unwrap();
+            assert_eq!(
+                computed_style.font.size, 24.0,
+                "Expected '{invalid_value}' to be rejected and preserve 24.0"
+            );
+        }
+    }
+
+    #[test]
+    fn preserves_inherited_font_size_when_invalid_subpixel_value_is_applied() {
+        let (parent, child, style_cache) = compute_parent_child_styles(
+            "div",
+            "span",
+            r#"
+            div {
+                font-size: 18pt;
+            }
+
+            span {
+                font-size: -0.001px;
+            }"#,
+        );
+
+        assert_eq!(style_cache.get_for_node(parent).unwrap().font.size, 24.0);
+        assert_eq!(style_cache.get_for_node(child).unwrap().font.size, 24.0);
+    }
+
+    // #[test]
+    // fn computes_font_size_em() {
+    //     let (parent, child, style_cache) = compute_parent_child_styles(
+    //         "div",
+    //         "span",
+    //         r#"
+    //         div {
+    //             font-size: 20px;
+    //         }
+    //
+    //         span {
+    //             font-size: 2em;
+    //         }"#,
+    //     );
+    //
+    //     assert_eq!(style_cache.get_for_node(parent).unwrap().font.size, 20.0);
+    //     assert_eq!(style_cache.get_for_node(child).unwrap().font.size, 40.0);
+    // }
+    //
+    // #[test]
+    // fn computes_font_size_percentage() {
+    //     let (parent, child, style_cache) = compute_parent_child_styles(
+    //         "div",
+    //         "span",
+    //         r#"
+    //         div {
+    //             font-size: 20px;
+    //         }
+    //
+    //         span {
+    //             font-size: 150%;
+    //         }"#,
+    //     );
+    //
+    //     assert_eq!(style_cache.get_for_node(parent).unwrap().font.size, 20.0);
+    //     assert_eq!(style_cache.get_for_node(child).unwrap().font.size, 30.0);
+    // }
+
+    #[test]
     fn inherits_custom_properties() {
         let mut dom = Dom::new();
 

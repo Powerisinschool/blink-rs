@@ -43,6 +43,30 @@ impl AbsoluteLengthUnit {
             AbsoluteLengthUnit::Q => 96.0 / (25.4 * 4.0),
         }
     }
+
+    pub fn to_app_units(self, value: f32) -> Option<AppUnit> {
+        let px_value = (value as f64) * self.px_per_unit();
+        AppUnit::from_px(px_value)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RelativeLengthUnit {
+    Em,
+    Rem,
+}
+
+impl FromStr for RelativeLengthUnit {
+    type Err = ();
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match_ignore_ascii_case! {
+            s,
+            "em" => Ok(RelativeLengthUnit::Em),
+            "rem" => Ok(RelativeLengthUnit::Rem),
+            _ => Err(()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -52,8 +76,26 @@ pub enum SpecifiedLength {
     Rem(f32),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum SpecifiedFontSize {
-    Length(SpecifiedLength),
-    Percentage(f32),
+impl SpecifiedLength {
+    pub fn as_absolute(&self) -> Option<AppUnit> {
+        match self {
+            SpecifiedLength::Absolute(length) => Some(*length),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AllowedNumericRange {
+    Any,
+    NonNegative,
+}
+
+impl AllowedNumericRange {
+    pub(super) fn allows(self, value: f32) -> bool {
+        match self {
+            AllowedNumericRange::Any => value.is_finite(),
+            AllowedNumericRange::NonNegative => value.is_finite() && value >= 0.0,
+        }
+    }
 }
